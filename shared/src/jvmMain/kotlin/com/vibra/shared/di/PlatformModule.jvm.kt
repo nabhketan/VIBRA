@@ -1,0 +1,27 @@
+package com.vibra.shared.di
+
+import com.vibra.shared.data.DatabaseDriverFactory
+import com.vibra.shared.domain.interfaces.AudioPlayer
+import com.vibra.shared.domain.interfaces.DeviceMediaScanner
+import com.vibra.shared.domain.interfaces.WallpaperManager
+import com.vibra.shared.domain.interfaces.WidgetController
+import com.vibra.shared.platform.PlatformActions
+import com.vibra.shared.player.VlcjAudioPlayer
+import com.vibra.shared.scanner.WindowsMediaScanner
+import com.vibra.shared.theme.ArtworkPaletteExtractor
+import com.vibra.shared.visualizer.AudioVisualizer
+import com.vibra.shared.visualizer.WindowsAudioVisualizer
+import com.vibra.shared.widget.WindowsWidgetController
+import org.koin.core.module.Module
+import org.koin.dsl.module
+
+actual fun platformModule(): Module = module {
+    single { DatabaseDriverFactory() }
+    single { WindowsAudioVisualizer() }
+    single<AudioVisualizer> { get<WindowsAudioVisualizer>() }
+    single<AudioPlayer> { VlcjAudioPlayer(get()) }
+    single<DeviceMediaScanner> { WindowsMediaScanner(get(), get()) }
+    single<WidgetController> { WindowsWidgetController() }
+    single { ArtworkPaletteExtractor() }
+    single { PlatformActions() }
+}

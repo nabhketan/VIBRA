@@ -1,0 +1,281 @@
+CREATE TABLE Artist (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    artworkUri TEXT
+);
+
+CREATE TABLE Album (
+    id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    artistId TEXT REFERENCES Artist(id) ON DELETE SET NULL,
+    year INTEGER,
+    artworkUri TEXT
+);
+
+CREATE TABLE Song (
+    id TEXT NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    artistId TEXT REFERENCES Artist(id) ON DELETE SET NULL,
+    artistName TEXT NOT NULL,
+    albumId TEXT REFERENCES Album(id) ON DELETE SET NULL,
+    albumTitle TEXT NOT NULL,
+    durationMs INTEGER NOT NULL,
+    genre TEXT,
+    year INTEGER,
+    filePath TEXT NOT NULL,
+    normalizedPath TEXT NOT NULL UNIQUE,
+    artworkUri TEXT,
+    sourceType TEXT NOT NULL DEFAULT 'LOCAL',
+    streamUrl TEXT,
+    mimeType TEXT,
+    dateAdded INTEGER NOT NULL,
+    playCount INTEGER NOT NULL DEFAULT 0,
+    lastPlayedAt INTEGER
+);
+
+CREATE INDEX idx_song_normalized_path ON Song(normalizedPath);
+CREATE INDEX idx_song_date_added ON Song(dateAdded DESC);
+CREATE INDEX idx_song_play_count ON Song(playCount DESC);
+CREATE INDEX idx_song_last_played ON Song(lastPlayedAt DESC);
+
+CREATE TABLE Playlist (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    artworkUri TEXT,
+    isSmart INTEGER NOT NULL DEFAULT 0,
+    smartRuleJson TEXT,
+    createdAt INTEGER NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE PlaylistTrack (
+    id TEXT NOT NULL PRIMARY KEY,
+    playlistId TEXT NOT NULL REFERENCES Playlist(id) ON DELETE CASCADE,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    addedAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_playlist_track_playlist ON PlaylistTrack(playlistId, position);
+
+CREATE TABLE PlaybackHistory (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    playedAt INTEGER NOT NULL,
+    durationPlayedMs INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX idx_playback_history_played_at ON PlaybackHistory(playedAt DESC);
+
+CREATE TABLE Favorite (
+    songId TEXT NOT NULL PRIMARY KEY REFERENCES Song(id) ON DELETE CASCADE,
+    addedAt INTEGER NOT NULL
+);
+
+CREATE TABLE Lyrics (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL UNIQUE REFERENCES Song(id) ON DELETE CASCADE,
+    format TEXT NOT NULL DEFAULT 'PLAIN',
+    content TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'MANUAL',
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE SavedStream (
+    id TEXT NOT NULL PRIMARY KEY,
+    sourceUrl TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    artist TEXT NOT NULL DEFAULT 'Unknown Artist',
+    artworkUrl TEXT,
+    durationMs INTEGER,
+    providerName TEXT NOT NULL DEFAULT 'Direct URL',
+    lastValidationStatus TEXT NOT NULL DEFAULT 'VALID',
+    lastValidatedAt INTEGER NOT NULL,
+    mimeType TEXT
+);
+
+CREATE TABLE ThemePreset (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    accentColorHex TEXT NOT NULL,
+    backgroundHex TEXT NOT NULL,
+    transparency REAL NOT NULL DEFAULT 1.0,
+    blurRadius REAL NOT NULL DEFAULT 0.0,
+    cornerRadius REAL NOT NULL DEFAULT 16.0,
+    artworkSize REAL NOT NULL DEFAULT 1.0,
+    fontScale REAL NOT NULL DEFAULT 1.0,
+    animationsEnabled INTEGER NOT NULL DEFAULT 1,
+    isCustom INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE UserSettings (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+-- Queries: Songs
+selectAllSongs:
+SELECT * FROM Song ORDER BY title COLLATE NOCASE ASC;
+
+selectSongById:
+SELECT * FROM Song WHERE id = ?;
+
+selectSongByNormalizedPath:
+SELECT * FROM Song WHERE normalizedPath = ?;
+
+selectRecentlyAddedSongs:
+SELECT * FROM Song ORDER BY dateAdded DESC LIMIT ?;
+
+selectRecentlyPlayedSongs:
+SELECT * FROM Song WHERE lastPlayedAt > 0 ORDER BY lastPlayedAt DESC LIMIT ?;
+
+selectMostPlayedSongs:
+SELECT * FROM Song WHERE playCount > 0 ORDER BY playCount DESC LIMIT ?;
+
+selectFavoriteSongs:
+SELECT * FROM Song
+WHERE id IN (SELECT songId FROM Favorite)
+ORDER BY title COLLATE NOCASE ASC;
+
+searchSongs:
+SELECT * FROM Song
+WHERE title LIKE '%' || :query || '%'
+   OR artistName LIKE '%' || :query || '%'
+   OR albumTitle LIKE '%' || :query || '%'
+ORDER BY title COLLATE NOCASE ASC;
+
+upsertSong:
+INSERT OR REPLACE INTO Song(
+    id, title, artistId, artistName, albumId, albumTitle, durationMs, genre, year,
+    filePath, normalizedPath, artworkUri, sourceType, streamUrl, mimeType,
+    dateAdded, playCount, lastPlayedAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+incrementPlayCount:
+UPDATE Song SET playCount = playCount + 1, lastPlayedAt = ? WHERE id = ?;
+
+deleteSongById:
+DELETE FROM Song WHERE id = ?;
+
+-- Queries: Artists & Albums
+selectAllArtists:
+SELECT * FROM Artist ORDER BY name COLLATE NOCASE ASC;
+
+upsertArtist:
+INSERT OR REPLACE INTO Artist(id, name, artworkUri) VALUES (?, ?, ?);
+
+selectAllAlbums:
+SELECT * FROM Album ORDER BY title COLLATE NOCASE ASC;
+
+upsertAlbum:
+INSERT OR REPLACE INTO Album(id, title, artistId, year, artworkUri) VALUES (?, ?, ?, ?, ?);
+
+-- Queries: Favorites
+isFavorite:
+SELECT COUNT(*) > 0 FROM Favorite WHERE songId = ?;
+
+insertFavorite:
+INSERT OR REPLACE INTO Favorite(songId, addedAt) VALUES (?, ?);
+
+deleteFavorite:
+DELETE FROM Favorite WHERE songId = ?;
+
+-- Queries: Playlists
+selectAllPlaylists:
+SELECT * FROM Playlist ORDER BY updatedAt DESC;
+
+selectPlaylistById:
+SELECT * FROM Playlist WHERE id = ?;
+
+upsertPlaylist:
+INSERT OR REPLACE INTO Playlist(id, name, description, artworkUri, isSmart, smartRuleJson, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+deletePlaylistById:
+DELETE FROM Playlist WHERE id = ?;
+
+selectTracksForPlaylist:
+SELECT Song.* FROM Song
+INNER JOIN PlaylistTrack ON Song.id = PlaylistTrack.songId
+WHERE PlaylistTrack.playlistId = ?
+ORDER BY PlaylistTrack.position ASC;
+
+insertPlaylistTrack:
+INSERT OR REPLACE INTO PlaylistTrack(id, playlistId, songId, position, addedAt)
+VALUES (?, ?, ?, ?, ?);
+
+deletePlaylistTrack:
+DELETE FROM PlaylistTrack WHERE playlistId = ? AND songId = ?;
+
+clearPlaylistTracks:
+DELETE FROM PlaylistTrack WHERE playlistId = ?;
+
+-- Queries: PlaybackHistory
+insertPlaybackHistory:
+INSERT INTO PlaybackHistory(id, songId, playedAt, durationPlayedMs) VALUES (?, ?, ?, ?);
+
+updatePlaybackHistoryDuration:
+UPDATE PlaybackHistory SET durationPlayedMs = ? WHERE id = ?;
+
+clearPlaybackHistory:
+DELETE FROM PlaybackHistory;
+
+selectAllPlaybackHistory:
+SELECT PlaybackHistory.id AS historyId, PlaybackHistory.playedAt, PlaybackHistory.durationPlayedMs,
+       Song.id AS songId, Song.title, Song.artistName, Song.albumTitle, Song.genre, Song.sourceType, Song.playCount
+FROM PlaybackHistory
+INNER JOIN Song ON PlaybackHistory.songId = Song.id
+ORDER BY PlaybackHistory.playedAt DESC;
+
+selectPlaybackHistory:
+SELECT PlaybackHistory.id AS historyId, PlaybackHistory.playedAt, PlaybackHistory.durationPlayedMs, Song.*
+FROM PlaybackHistory
+INNER JOIN Song ON PlaybackHistory.songId = Song.id
+ORDER BY PlaybackHistory.playedAt DESC
+LIMIT ?;
+
+-- Queries: Lyrics
+selectLyricsBySongId:
+SELECT * FROM Lyrics WHERE songId = ?;
+
+upsertLyrics:
+INSERT OR REPLACE INTO Lyrics(id, songId, format, content, source, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?);
+
+deleteLyricsBySongId:
+DELETE FROM Lyrics WHERE songId = ?;
+
+-- Queries: SavedStream
+selectAllSavedStreams:
+SELECT * FROM SavedStream ORDER BY lastValidatedAt DESC;
+
+upsertSavedStream:
+INSERT OR REPLACE INTO SavedStream(
+    id, sourceUrl, title, artist, artworkUrl, durationMs, providerName,
+    lastValidationStatus, lastValidatedAt, mimeType
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteSavedStreamById:
+DELETE FROM SavedStream WHERE id = ?;
+
+-- Queries: ThemePreset
+selectAllThemePresets:
+SELECT * FROM ThemePreset;
+
+upsertThemePreset:
+INSERT OR REPLACE INTO ThemePreset(
+    id, name, mode, accentColorHex, backgroundHex, transparency, blurRadius,
+    cornerRadius, artworkSize, fontScale, animationsEnabled, isCustom
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteThemePresetById:
+DELETE FROM ThemePreset WHERE id = ?;
+
+-- Queries: UserSettings
+selectSetting:
+SELECT value FROM UserSettings WHERE key = ?;
+
+upsertSetting:
+INSERT OR REPLACE INTO UserSettings(key, value) VALUES (?, ?);
