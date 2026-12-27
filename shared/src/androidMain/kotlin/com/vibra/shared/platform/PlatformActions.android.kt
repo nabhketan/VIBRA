@@ -104,4 +104,26 @@ actual class PlatformActions(private val context: Context) {
         }
         runCatching { context.startActivity(chooser) }
     }
+
+    actual fun deleteSongFile(song: Song): Result<Boolean> {
+        if (song.sourceType != SourceType.LOCAL) {
+            return Result.failure(UnsupportedOperationException("Online streams have no local file to delete"))
+        }
+        val path = song.filePath
+        return runCatching {
+            when {
+                path.startsWith("content://") -> {
+                    val rows = context.contentResolver.delete(Uri.parse(path), null, null)
+                    if (rows > 0) true
+                    else error("File could not be deleted (protected, unavailable, or permission required)")
+                }
+                else -> {
+                    val file = if (path.startsWith("file://")) File(Uri.parse(path).path ?: path) else File(path)
+                    if (!file.exists()) error("File not found on disk: ${file.name}")
+                    if (!file.delete()) error("Permission denied or file is in use: ${file.name}")
+                    true
+                }
+            }
+        }
+    }
 }

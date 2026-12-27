@@ -38,6 +38,8 @@ import com.vibra.shared.online.OnlineMusicRepository
 import com.vibra.shared.online.UrlValidator
 import com.vibra.shared.player.PlaybackStateRestorer
 import com.vibra.shared.player.SleepTimerController
+import com.vibra.shared.selection.BulkActionManager
+import com.vibra.shared.selection.SelectionManager
 import com.vibra.shared.stats.ListeningSessionTracker
 import com.vibra.shared.stats.StatisticsRepository
 import org.koin.core.module.Module
@@ -74,4 +76,6 @@ val commonModule = module {
     single<RecommendationEngine> { ContentRecommendationEngine(get(), get(), get(), selfLearningEngine = get()) }
     single<SmartPlaylistGenerator> { SmartPlaylistGeneratorImpl(get(), get(), get(), selfLearningEngine = get()) }
     single<SmartShuffleEngine> { SmartShuffleEngineImpl(get(), get()) }
+    single { SelectionManager() }
+    single { BulkActionManager(get(), get(), get(), platformActions = get()) }
 }

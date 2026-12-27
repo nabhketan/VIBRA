@@ -1,6 +1,7 @@
 package com.vibra.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,6 +19,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -36,9 +39,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -48,11 +59,23 @@ import coil3.compose.AsyncImage
 import com.vibra.shared.domain.interfaces.ScanProgress
 import com.vibra.shared.domain.model.Playlist
 import com.vibra.shared.domain.model.Song
+import com.vibra.shared.selection.BulkActionManager
+import com.vibra.shared.selection.BulkActionResult
+import com.vibra.shared.selection.SelectionManager
+import com.vibra.shared.selection.SelectionState
+import com.vibra.ui.components.BulkActionBar
+import com.vibra.ui.components.BulkAddToPlaylistDialog
+import com.vibra.ui.components.BulkCreatePlaylistDialog
+import com.vibra.ui.components.BulkResultBanner
+import com.vibra.ui.components.ConfirmBulkDeleteDialog
+import com.vibra.ui.components.ConfirmBulkRemoveDialog
 import com.vibra.ui.components.DefaultVibraArtwork
 import com.vibra.ui.components.GlassCard
 import com.vibra.ui.components.SectionHeader
+import com.vibra.ui.components.SelectionTopToolbar
 import com.vibra.ui.components.SongMoreMenuButton
 import com.vibra.ui.components.VibraColors
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
 import vibra.composeapp.generated.resources.Res
 import vibra.composeapp.generated.resources.vibra_logo
@@ -88,11 +111,49 @@ fun LibraryScreen(
     onRemoveFromLibrary: (Song) -> Unit = {},
     onToggleFavorite: (String) -> Unit,
     onScanLibrary: () -> Unit,
-    onAddFolder: () -> Unit
+    onAddFolder: () -> Unit,
+    selectionManager: SelectionManager? = null,
+    bulkActionManager: BulkActionManager? = null,
+    onOpenCreatedPlaylist: (() -> Unit)? = null
 ) {
+    val scope = rememberCoroutineScope()
+    val focusRequester = remember { FocusRequester() }
+    val selectionState by (selectionManager?.state?.collectAsState()
+        ?: remember { mutableStateOf(SelectionState()) })
+    val isBulkExecuting by (bulkActionManager?.isExecuting?.collectAsState()
+        ?: remember { mutableStateOf(false) })
+
     var selectedCategory by remember { mutableStateOf(LibraryCategory.ALL_SONGS) }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
     var sortAlphabetical by remember { mutableStateOf(false) }
+
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showRemoveConfirm by remember { mutableStateOf(false) }
+    var showAddPlaylistDialog by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var bulkResult by remember { mutableStateOf<BulkActionResult?>(null) }
+
+    val sortedAllSongs = remember(allSongs, sortAlphabetical) {
+        if (sortAlphabetical) allSongs.sortedBy { it.title.lowercase() } else allSongs
+    }
+    val visibleSongs: List<Song> = remember(selectedCategory, selectedGroupKey, sortedAllSongs, recentSongs, recentlyAdded, mostPlayed, favorites) {
+        when (selectedCategory) {
+            LibraryCategory.ALL_SONGS -> sortedAllSongs
+            LibraryCategory.FAVORITES -> favorites
+            LibraryCategory.RECENTLY_ADDED -> recentlyAdded
+            LibraryCategory.RECENTLY_PLAYED -> recentSongs
+            LibraryCategory.MOST_PLAYED -> mostPlayed
+            LibraryCategory.ALBUMS -> if (selectedGroupKey != null) sortedAllSongs.filter { it.albumTitle == selectedGroupKey } else emptyList()
+            LibraryCategory.ARTISTS -> if (selectedGroupKey != null) sortedAllSongs.filter { it.artistName == selectedGroupKey } else emptyList()
+            LibraryCategory.FOLDERS -> if (selectedGroupKey != null) {
+                sortedAllSongs.filter { song ->
+                    val path = song.filePath
+                    val sep = maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+                    (if (sep > 0) path.substring(0, sep) else "Root") == selectedGroupKey
+                }
+            } else emptyList()
+        }
+    }
 
     val listState = rememberLazyListState()
     var showTabs by remember { mutableStateOf(true) }
@@ -104,6 +165,17 @@ fun LibraryScreen(
         showTabs = true
         prevIndex = 0
         prevOffset = 0
+        selectionManager?.exitSelectionMode()
+    }
+    LaunchedEffect(visibleSongs) {
+        if (selectionState.isSelectionMode) {
+            selectionManager?.pruneUnavailable(visibleSongs.map { it.id }.toSet())
+        }
+    }
+    LaunchedEffect(selectionState.isSelectionMode) {
+        if (selectionState.isSelectionMode) {
+            runCatching { focusRequester.requestFocus() }
+        }
     }
 
     LaunchedEffect(listState) {
@@ -131,10 +203,39 @@ fun LibraryScreen(
         )
     )
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && selectionManager != null) {
+                    when {
+                        event.key == Key.Escape && selectionState.isSelectionMode -> {
+                            selectionManager.exitSelectionMode()
+                            true
+                        }
+                        event.key == Key.A && event.isCtrlPressed && visibleSongs.isNotEmpty() -> {
+                            selectionManager.selectAll(visibleSongs.map { it.id })
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
+            }
+    ) {
         val isWide = maxWidth >= 780.dp
 
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp)) {
+            if (selectionState.isSelectionMode && selectionManager != null) {
+                SelectionTopToolbar(
+                    selectedCount = selectionState.selectedCount,
+                    totalCount = visibleSongs.size,
+                    onSelectAll = { selectionManager.selectAll(visibleSongs.map { it.id }) },
+                    onDeselectAll = { selectionManager.deselectAll() },
+                    onClose = { selectionManager.exitSelectionMode() }
+                )
+            } else {
             // Row 1: Library title on left, Bell + Avatar on right
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,6 +327,21 @@ fun LibraryScreen(
                     }
                 }
             }
+            } // end else !isSelectionMode
+
+            bulkResult?.let { res ->
+                Spacer(Modifier.height(10.dp))
+                BulkResultBanner(
+                    result = res,
+                    onOpenPlaylist = if (res.createdPlaylistId != null && onOpenCreatedPlaylist != null) {
+                        {
+                            bulkResult = null
+                            onOpenCreatedPlaylist()
+                        }
+                    } else null,
+                    onDismiss = { bulkResult = null }
+                )
+            }
 
             if (scanProgress.isScanning) {
                 Spacer(Modifier.height(8.dp))
@@ -242,7 +358,7 @@ fun LibraryScreen(
             Spacer(Modifier.height(12.dp))
 
             if (isWide) {
-                Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Row(modifier = Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     AnimatedVisibility(
                         visible = showTabs,
                         enter = expandHorizontally(tween(200)) + fadeIn(tween(200)),
@@ -295,13 +411,16 @@ fun LibraryScreen(
                             onSelectGroup = { selectedGroupKey = it },
                             sortAlphabetical = sortAlphabetical,
                             onToggleSort = { sortAlphabetical = !sortAlphabetical },
-                            allSongs = if (sortAlphabetical) allSongs.sortedBy { it.title.lowercase() } else allSongs,
+                            allSongs = sortedAllSongs,
                             recentSongs = recentSongs,
                             recentlyAdded = recentlyAdded,
                             mostPlayed = mostPlayed,
                             favorites = favorites,
                             playlists = playlists,
                             currentSongId = currentSongId,
+                            selectionState = selectionState,
+                            onEnterSelection = if (selectionManager != null) { s -> selectionManager.enterSelectionMode(s.id) } else null,
+                            onToggleSelect = if (selectionManager != null) { s -> selectionManager.toggleSelection(s.id) } else null,
                             onPlaySong = onPlaySong,
                             onPlayNext = onPlayNext,
                             onAddToQueue = onAddToQueue,
@@ -335,31 +454,111 @@ fun LibraryScreen(
                         }
                     }
                 }
-                LibraryContentArea(
-                    listState = listState,
-                    selectedCategory = selectedCategory,
-                    selectedGroupKey = selectedGroupKey,
-                    onSelectGroup = { selectedGroupKey = it },
-                    sortAlphabetical = sortAlphabetical,
-                    onToggleSort = { sortAlphabetical = !sortAlphabetical },
-                    allSongs = if (sortAlphabetical) allSongs.sortedBy { it.title.lowercase() } else allSongs,
-                    recentSongs = recentSongs,
-                    recentlyAdded = recentlyAdded,
-                    mostPlayed = mostPlayed,
-                    favorites = favorites,
-                    playlists = playlists,
-                    currentSongId = currentSongId,
-                    onPlaySong = onPlaySong,
-                    onPlayNext = onPlayNext,
-                    onAddToQueue = onAddToQueue,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onShareSong = onShareSong,
-                    onOpenWithSong = onOpenWithSong,
-                    onRemoveFromLibrary = onRemoveFromLibrary,
-                    onToggleFavorite = onToggleFavorite
-                )
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    LibraryContentArea(
+                        listState = listState,
+                        selectedCategory = selectedCategory,
+                        selectedGroupKey = selectedGroupKey,
+                        onSelectGroup = { selectedGroupKey = it },
+                        sortAlphabetical = sortAlphabetical,
+                        onToggleSort = { sortAlphabetical = !sortAlphabetical },
+                        allSongs = sortedAllSongs,
+                        recentSongs = recentSongs,
+                        recentlyAdded = recentlyAdded,
+                        mostPlayed = mostPlayed,
+                        favorites = favorites,
+                        playlists = playlists,
+                        currentSongId = currentSongId,
+                        selectionState = selectionState,
+                        onEnterSelection = if (selectionManager != null) { s -> selectionManager.enterSelectionMode(s.id) } else null,
+                        onToggleSelect = if (selectionManager != null) { s -> selectionManager.toggleSelection(s.id) } else null,
+                        onPlaySong = onPlaySong,
+                        onPlayNext = onPlayNext,
+                        onAddToQueue = onAddToQueue,
+                        onAddToPlaylist = onAddToPlaylist,
+                        onShareSong = onShareSong,
+                        onOpenWithSong = onOpenWithSong,
+                        onRemoveFromLibrary = onRemoveFromLibrary,
+                        onToggleFavorite = onToggleFavorite
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = selectionState.isSelectionMode && bulkActionManager != null,
+                enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(180))
+            ) {
+                Column {
+                    Spacer(Modifier.height(10.dp))
+                    BulkActionBar(
+                        enabled = selectionState.hasSelection,
+                        isExecuting = isBulkExecuting,
+                        onDelete = { showDeleteConfirm = true },
+                        onRemoveFromLibrary = { showRemoveConfirm = true },
+                        onAddToPlaylist = { showAddPlaylistDialog = true },
+                        onCreatePlaylist = { showCreatePlaylistDialog = true }
+                    )
+                }
             }
         }
+    }
+
+    if (showDeleteConfirm && bulkActionManager != null) {
+        ConfirmBulkDeleteDialog(
+            selectedCount = selectionState.selectedCount,
+            onConfirm = {
+                showDeleteConfirm = false
+                scope.launch { bulkResult = bulkActionManager.deleteSelectedSongs(visibleSongs) }
+            },
+            onDismiss = { showDeleteConfirm = false }
+        )
+    }
+
+    if (showRemoveConfirm && bulkActionManager != null) {
+        ConfirmBulkRemoveDialog(
+            selectedCount = selectionState.selectedCount,
+            onConfirm = {
+                showRemoveConfirm = false
+                scope.launch { bulkResult = bulkActionManager.removeSelectedFromLibrary(visibleSongs) }
+            },
+            onDismiss = { showRemoveConfirm = false }
+        )
+    }
+
+    if (showAddPlaylistDialog && bulkActionManager != null) {
+        BulkAddToPlaylistDialog(
+            playlists = playlists,
+            selectedCount = selectionState.selectedCount,
+            onSelectPlaylist = { pl ->
+                showAddPlaylistDialog = false
+                scope.launch { bulkResult = bulkActionManager.addSelectedToPlaylist(pl.id, visibleSongs) }
+            },
+            onDismiss = { showAddPlaylistDialog = false }
+        )
+    }
+
+    if (showCreatePlaylistDialog && bulkActionManager != null) {
+        val orderedSelected = remember(selectionState.selectedTrackIds, visibleSongs) {
+            val map = visibleSongs.associateBy { it.id }
+            selectionState.selectedTrackIds.mapNotNull { map[it] }
+        }
+        BulkCreatePlaylistDialog(
+            selectedSongs = orderedSelected,
+            existingPlaylistNames = playlists.map { it.name }.toSet(),
+            onConfirm = { name, desc, artwork ->
+                showCreatePlaylistDialog = false
+                scope.launch {
+                    bulkResult = bulkActionManager.createPlaylistFromSelection(
+                        name = name,
+                        description = desc,
+                        artworkUri = artwork,
+                        availableSongs = visibleSongs
+                    )
+                }
+            },
+            onDismiss = { showCreatePlaylistDialog = false }
+        )
     }
 }
 
@@ -379,6 +578,9 @@ private fun LibraryContentArea(
     favorites: List<Song>,
     playlists: List<Playlist> = emptyList(),
     currentSongId: String?,
+    selectionState: SelectionState = SelectionState(),
+    onEnterSelection: ((Song) -> Unit)? = null,
+    onToggleSelect: ((Song) -> Unit)? = null,
     onPlaySong: (Song, List<Song>, Int) -> Unit,
     onPlayNext: (Song) -> Unit = {},
     onAddToQueue: (Song) -> Unit = {},
@@ -392,7 +594,23 @@ private fun LibraryContentArea(
         LibraryCategory.ALBUMS -> {
             val grouped = remember(allSongs) { allSongs.groupBy { it.albumTitle } }
             if (selectedGroupKey != null) {
-                SongList(grouped[selectedGroupKey].orEmpty(), currentSongId, onPlaySong, onToggleFavorite, listState)
+                SongList(
+                    songs = grouped[selectedGroupKey].orEmpty(),
+                    currentSongId = currentSongId,
+                    onPlaySong = onPlaySong,
+                    onToggleFavorite = onToggleFavorite,
+                    listState = listState,
+                    playlists = playlists,
+                    selectionState = selectionState,
+                    onEnterSelection = onEnterSelection,
+                    onToggleSelect = onToggleSelect,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onShareSong = onShareSong,
+                    onOpenWithSong = onOpenWithSong,
+                    onRemoveFromLibrary = onRemoveFromLibrary
+                )
             } else {
                 GroupList(
                     groups = grouped.map { (album, list) ->
@@ -407,7 +625,23 @@ private fun LibraryContentArea(
         LibraryCategory.ARTISTS -> {
             val grouped = remember(allSongs) { allSongs.groupBy { it.artistName } }
             if (selectedGroupKey != null) {
-                SongList(grouped[selectedGroupKey].orEmpty(), currentSongId, onPlaySong, onToggleFavorite, listState)
+                SongList(
+                    songs = grouped[selectedGroupKey].orEmpty(),
+                    currentSongId = currentSongId,
+                    onPlaySong = onPlaySong,
+                    onToggleFavorite = onToggleFavorite,
+                    listState = listState,
+                    playlists = playlists,
+                    selectionState = selectionState,
+                    onEnterSelection = onEnterSelection,
+                    onToggleSelect = onToggleSelect,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onShareSong = onShareSong,
+                    onOpenWithSong = onOpenWithSong,
+                    onRemoveFromLibrary = onRemoveFromLibrary
+                )
             } else {
                 GroupList(
                     groups = grouped.map { (artist, list) ->
@@ -428,7 +662,23 @@ private fun LibraryContentArea(
                 }
             }
             if (selectedGroupKey != null) {
-                SongList(grouped[selectedGroupKey].orEmpty(), currentSongId, onPlaySong, onToggleFavorite, listState)
+                SongList(
+                    songs = grouped[selectedGroupKey].orEmpty(),
+                    currentSongId = currentSongId,
+                    onPlaySong = onPlaySong,
+                    onToggleFavorite = onToggleFavorite,
+                    listState = listState,
+                    playlists = playlists,
+                    selectionState = selectionState,
+                    onEnterSelection = onEnterSelection,
+                    onToggleSelect = onToggleSelect,
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onAddToPlaylist = onAddToPlaylist,
+                    onShareSong = onShareSong,
+                    onOpenWithSong = onOpenWithSong,
+                    onRemoveFromLibrary = onRemoveFromLibrary
+                )
             } else {
                 GroupList(
                     groups = grouped.map { (folder, list) -> Triple(folder, "${list.size} tracks", null) },
@@ -572,8 +822,18 @@ private fun LibraryContentArea(
                     SongRowItem(
                         song = song,
                         isCurrent = song.id == currentSongId,
+                        isSelectionMode = selectionState.isSelectionMode,
+                        isSelected = selectionState.isSelected(song.id),
                         playlists = playlists,
                         onClick = { onPlaySong(song, allSongs, index) },
+                        onLongClick = if (onEnterSelection != null && onToggleSelect != null) {
+                            {
+                                if (selectionState.isSelectionMode) onToggleSelect(song)
+                                else onEnterSelection(song)
+                            }
+                        } else null,
+                        onToggleSelect = if (onToggleSelect != null) { { onToggleSelect(song) } } else null,
+                        onSelectMenu = onEnterSelection,
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                         onAddToPlaylist = onAddToPlaylist,
@@ -587,10 +847,26 @@ private fun LibraryContentArea(
                 }
             }
         }
-        LibraryCategory.RECENTLY_ADDED -> SongList(recentlyAdded, currentSongId, onPlaySong, onToggleFavorite, listState)
-        LibraryCategory.RECENTLY_PLAYED -> SongList(recentSongs, currentSongId, onPlaySong, onToggleFavorite, listState)
-        LibraryCategory.MOST_PLAYED -> SongList(mostPlayed, currentSongId, onPlaySong, onToggleFavorite, listState)
-        LibraryCategory.FAVORITES -> SongList(favorites, currentSongId, onPlaySong, onToggleFavorite, listState)
+        LibraryCategory.RECENTLY_ADDED -> SongList(
+            songs = recentlyAdded, currentSongId = currentSongId, onPlaySong = onPlaySong, onToggleFavorite = onToggleFavorite, listState = listState,
+            playlists = playlists, selectionState = selectionState, onEnterSelection = onEnterSelection, onToggleSelect = onToggleSelect,
+            onPlayNext = onPlayNext, onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist, onShareSong = onShareSong, onOpenWithSong = onOpenWithSong, onRemoveFromLibrary = onRemoveFromLibrary
+        )
+        LibraryCategory.RECENTLY_PLAYED -> SongList(
+            songs = recentSongs, currentSongId = currentSongId, onPlaySong = onPlaySong, onToggleFavorite = onToggleFavorite, listState = listState,
+            playlists = playlists, selectionState = selectionState, onEnterSelection = onEnterSelection, onToggleSelect = onToggleSelect,
+            onPlayNext = onPlayNext, onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist, onShareSong = onShareSong, onOpenWithSong = onOpenWithSong, onRemoveFromLibrary = onRemoveFromLibrary
+        )
+        LibraryCategory.MOST_PLAYED -> SongList(
+            songs = mostPlayed, currentSongId = currentSongId, onPlaySong = onPlaySong, onToggleFavorite = onToggleFavorite, listState = listState,
+            playlists = playlists, selectionState = selectionState, onEnterSelection = onEnterSelection, onToggleSelect = onToggleSelect,
+            onPlayNext = onPlayNext, onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist, onShareSong = onShareSong, onOpenWithSong = onOpenWithSong, onRemoveFromLibrary = onRemoveFromLibrary
+        )
+        LibraryCategory.FAVORITES -> SongList(
+            songs = favorites, currentSongId = currentSongId, onPlaySong = onPlaySong, onToggleFavorite = onToggleFavorite, listState = listState,
+            playlists = playlists, selectionState = selectionState, onEnterSelection = onEnterSelection, onToggleSelect = onToggleSelect,
+            onPlayNext = onPlayNext, onAddToQueue = onAddToQueue, onAddToPlaylist = onAddToPlaylist, onShareSong = onShareSong, onOpenWithSong = onOpenWithSong, onRemoveFromLibrary = onRemoveFromLibrary
+        )
     }
 }
 
@@ -639,26 +915,59 @@ fun SongList(
     currentSongId: String?,
     onPlaySong: (Song, List<Song>, Int) -> Unit,
     onToggleFavorite: (String) -> Unit,
-    listState: LazyListState = rememberLazyListState()
+    listState: LazyListState = rememberLazyListState(),
+    playlists: List<Playlist> = emptyList(),
+    selectionState: SelectionState = SelectionState(),
+    onEnterSelection: ((Song) -> Unit)? = null,
+    onToggleSelect: ((Song) -> Unit)? = null,
+    onPlayNext: (Song) -> Unit = {},
+    onAddToQueue: (Song) -> Unit = {},
+    onAddToPlaylist: (String, Song) -> Unit = { _, _ -> },
+    onShareSong: (Song) -> Unit = {},
+    onOpenWithSong: (Song) -> Unit = {},
+    onRemoveFromLibrary: (Song) -> Unit = {}
 ) {
     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(songs, key = { _, s -> s.id }) { index, song ->
             SongRowItem(
                 song = song,
                 isCurrent = song.id == currentSongId,
+                isSelectionMode = selectionState.isSelectionMode,
+                isSelected = selectionState.isSelected(song.id),
+                playlists = playlists,
                 onClick = { onPlaySong(song, songs, index) },
+                onLongClick = if (onEnterSelection != null && onToggleSelect != null) {
+                    {
+                        if (selectionState.isSelectionMode) onToggleSelect(song)
+                        else onEnterSelection(song)
+                    }
+                } else null,
+                onToggleSelect = if (onToggleSelect != null) { { onToggleSelect(song) } } else null,
+                onSelectMenu = onEnterSelection,
+                onPlayNext = onPlayNext,
+                onAddToQueue = onAddToQueue,
+                onAddToPlaylist = onAddToPlaylist,
+                onShareSong = onShareSong,
+                onOpenWithSong = onOpenWithSong,
+                onRemoveFromLibrary = onRemoveFromLibrary,
                 onToggleFavorite = { onToggleFavorite(song.id) }
             )
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SongRowItem(
     song: Song,
     isCurrent: Boolean,
+    isSelectionMode: Boolean = false,
+    isSelected: Boolean = false,
     playlists: List<Playlist> = emptyList(),
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onToggleSelect: (() -> Unit)? = null,
+    onSelectMenu: ((Song) -> Unit)? = null,
     onPlayNext: (Song) -> Unit = {},
     onAddToQueue: (Song) -> Unit = {},
     onAddToPlaylist: (String, Song) -> Unit = { _, _ -> },
@@ -669,11 +978,56 @@ private fun SongRowItem(
     onRemoveFromLibrary: (Song) -> Unit = {},
     onToggleFavorite: () -> Unit
 ) {
-    GlassCard(glowBorder = isCurrent, onClick = onClick) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) VibraColors.Accent.copy(alpha = 0.16f) else VibraColors.Card,
+        animationSpec = tween(160)
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) VibraColors.Accent else VibraColors.Border,
+        animationSpec = tween(160)
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(bgColor)
+            .border(
+                width = if (isSelected || isCurrent) 1.5.dp else 1.dp,
+                color = if (isSelected) borderColor else if (isCurrent) VibraColors.GlowStart else VibraColors.Border,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .combinedClickable(
+                onClick = {
+                    if (isSelectionMode) {
+                        onToggleSelect?.invoke()
+                    } else {
+                        onClick()
+                    }
+                },
+                onLongClick = onLongClick
+            )
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            AnimatedVisibility(
+                visible = isSelectionMode,
+                enter = expandHorizontally(tween(150)) + fadeIn(tween(150)),
+                exit = shrinkHorizontally(tween(150)) + fadeOut(tween(150))
+            ) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = { onToggleSelect?.invoke() },
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = VibraColors.Accent,
+                        checkmarkColor = Color.White,
+                        uncheckedColor = VibraColors.TextSecondary
+                    ),
+                    modifier = Modifier.padding(end = 6.dp)
+                )
+            }
             DefaultVibraArtwork(song.artworkUri, song.title, 46.dp, 8.dp)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -681,7 +1035,7 @@ private fun SongRowItem(
                     song.title,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
-                    color = if (isCurrent) VibraColors.Accent else VibraColors.TextPrimary,
+                    color = if (isSelected || isCurrent) VibraColors.Accent else VibraColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -694,27 +1048,30 @@ private fun SongRowItem(
                 )
             }
             Text(formatTimeMs(song.durationMs), style = MaterialTheme.typography.labelMedium, color = VibraColors.TextSecondary)
-            IconButton(onClick = onToggleFavorite) {
-                Icon(
-                    if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "Favorite",
-                    tint = if (song.isFavorite) Color(0xFFEC4899) else VibraColors.TextSecondary
+            if (!isSelectionMode) {
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Favorite",
+                        tint = if (song.isFavorite) Color(0xFFEC4899) else VibraColors.TextSecondary
+                    )
+                }
+                SongMoreMenuButton(
+                    song = song,
+                    playlists = playlists,
+                    onPlayNow = { onClick() },
+                    onPlayNext = onPlayNext,
+                    onAddToQueue = onAddToQueue,
+                    onToggleFavorite = { onToggleFavorite() },
+                    onAddToPlaylist = onAddToPlaylist,
+                    onGoToAlbum = onGoToAlbum,
+                    onGoToArtist = onGoToArtist,
+                    onShare = onShareSong,
+                    onOpenWith = onOpenWithSong,
+                    onSelect = onSelectMenu,
+                    onRemoveFromLibrary = onRemoveFromLibrary
                 )
             }
-            SongMoreMenuButton(
-                song = song,
-                playlists = playlists,
-                onPlayNow = { onClick() },
-                onPlayNext = onPlayNext,
-                onAddToQueue = onAddToQueue,
-                onToggleFavorite = { onToggleFavorite() },
-                onAddToPlaylist = onAddToPlaylist,
-                onGoToAlbum = onGoToAlbum,
-                onGoToArtist = onGoToArtist,
-                onShare = onShareSong,
-                onOpenWith = onOpenWithSong,
-                onRemoveFromLibrary = onRemoveFromLibrary
-            )
         }
     }
 }

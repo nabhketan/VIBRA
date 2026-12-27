@@ -29,6 +29,7 @@ fun SongMoreMenuButton(
     onGoToArtist: (String) -> Unit,
     onShare: (Song) -> Unit = {},
     onOpenWith: (Song) -> Unit = {},
+    onSelect: ((Song) -> Unit)? = null,
     onRemoveFromLibrary: (Song) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
@@ -82,6 +83,13 @@ fun SongMoreMenuButton(
                 leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
                 onClick = { expanded = false; showSongInfo = true }
             )
+            if (onSelect != null) {
+                DropdownMenuItem(
+                    text = { Text("Select") },
+                    leadingIcon = { Icon(Icons.Rounded.CheckCircleOutline, contentDescription = null) },
+                    onClick = { expanded = false; onSelect(song) }
+                )
+            }
             DropdownMenuItem(
                 text = { Text("Share") },
                 leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },

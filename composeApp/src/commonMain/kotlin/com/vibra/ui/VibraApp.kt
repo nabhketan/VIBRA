@@ -108,6 +108,8 @@ fun VibraApp(
     val statisticsRepository: StatisticsRepository = koinInject()
     val sessionTracker: ListeningSessionTracker = koinInject()
     val platformActions: PlatformActions = koinInject()
+    val selectionManager: com.vibra.shared.selection.SelectionManager = koinInject()
+    val bulkActionManager: com.vibra.shared.selection.BulkActionManager = koinInject()
 
     var sidebarCollapsed by remember { mutableStateOf(false) }
     var eqBandsDb by remember { mutableStateOf(List(10) { 0f }) }
@@ -159,6 +161,11 @@ fun VibraApp(
     val scanProgress by mediaScanner.scanProgress.collectAsState(initial = ScanProgress())
 
     var currentDestination by remember { mutableStateOf(VibraDestination.HOME) }
+    LaunchedEffect(currentDestination) {
+        if (currentDestination != VibraDestination.LIBRARY) {
+            selectionManager.exitSelectionMode()
+        }
+    }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
     var showVisualizer by remember { mutableStateOf(false) }
@@ -341,6 +348,7 @@ fun VibraApp(
                                         },
                                         onRequestOverlayPermission = onRequestOverlayPermission,
                                         onNavigateToLibrary = { currentDestination = VibraDestination.LIBRARY },
+                                        onOpenPlaylists = { currentDestination = VibraDestination.PLAYLISTS },
                                         isListeningForVoice = isListeningForVoice,
                                         voiceStatusMessage = voiceStatusMessage,
                                         onDismissVoiceStatus = { voiceStatusMessage = null },
@@ -541,6 +549,7 @@ fun VibraApp(
                                 },
                                 onRequestOverlayPermission = onRequestOverlayPermission,
                                 onNavigateToLibrary = { currentDestination = VibraDestination.LIBRARY },
+                                onOpenPlaylists = { currentDestination = VibraDestination.PLAYLISTS },
                                 isListeningForVoice = isListeningForVoice,
                                 voiceStatusMessage = voiceStatusMessage,
                                 onDismissVoiceStatus = { voiceStatusMessage = null },
@@ -782,6 +791,7 @@ private fun MainContent(
     onNormalizationChange: (Boolean) -> Unit,
     onRequestOverlayPermission: (() -> Unit)?,
     onNavigateToLibrary: () -> Unit,
+    onOpenPlaylists: () -> Unit = {},
     isListeningForVoice: Boolean,
     voiceStatusMessage: String?,
     onDismissVoiceStatus: () -> Unit,
@@ -836,7 +846,10 @@ private fun MainContent(
             onRemoveFromLibrary = onRemoveFromLibrary,
             onToggleFavorite = onToggleFavorite,
             onScanLibrary = onScanLibrary,
-            onAddFolder = onAddFolder
+            onAddFolder = onAddFolder,
+            selectionManager = koinInject(),
+            bulkActionManager = koinInject(),
+            onOpenCreatedPlaylist = { onOpenPlaylists() }
         )
         VibraDestination.SEARCH -> SearchScreen(
             query = searchQuery,

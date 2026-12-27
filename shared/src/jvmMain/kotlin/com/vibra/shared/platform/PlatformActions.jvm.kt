@@ -61,4 +61,20 @@ actual class PlatformActions {
             }
         }
     }
+
+    actual fun deleteSongFile(song: Song): Result<Boolean> {
+        if (song.sourceType != SourceType.LOCAL) {
+            return Result.failure(UnsupportedOperationException("Online streams have no local file to delete"))
+        }
+        val file = File(song.filePath)
+        return runCatching {
+            if (!file.exists() || !file.isFile) {
+                error("File not found or unavailable: ${file.name}")
+            }
+            if (!file.delete()) {
+                error("Could not delete file (protected or currently playing): ${file.name}")
+            }
+            true
+        }
+    }
 }
