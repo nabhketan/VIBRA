@@ -10,6 +10,8 @@ import com.vibra.shared.ai.classification.HybridMoodClassifier
 import com.vibra.shared.ai.classification.HybridMusicClassifier
 import com.vibra.shared.ai.classification.MoodClassifier
 import com.vibra.shared.ai.classification.MusicClassifier
+import com.vibra.shared.ai.learning.LearningRepository
+import com.vibra.shared.ai.learning.SelfLearningEngine
 import com.vibra.shared.ai.playlist.SmartPlaylistGenerator
 import com.vibra.shared.ai.playlist.SmartPlaylistGeneratorImpl
 import com.vibra.shared.ai.recommendation.ContentRecommendationEngine
@@ -60,6 +62,8 @@ val commonModule = module {
     single { ListeningSessionTracker(get(), get()) }
     single { AiMetadataRepository(get()) }
     single { AiAudioRepository(get()) }
+    single { LearningRepository(get()) }
+    single { SelfLearningEngine(get(), get(), get()) }
     single<AudioFeatureExtractor> { AudioFeatureExtractorImpl(get()) }
     single<MoodClassifier> { HybridMoodClassifier() }
     single<GenreClassifier> { HybridGenreClassifier() }
@@ -67,7 +71,7 @@ val commonModule = module {
     single<MusicAnalysisEngine> { UnifiedMusicAnalysisEngine(get(), get(), get(), get(), get(), get(), get()) }
     single { ContentSimilarityEngine(get()) }
     single<SimilarityEngine> { get<ContentSimilarityEngine>() }
-    single<RecommendationEngine> { ContentRecommendationEngine(get(), get(), get()) }
-    single<SmartPlaylistGenerator> { SmartPlaylistGeneratorImpl(get(), get(), get()) }
+    single<RecommendationEngine> { ContentRecommendationEngine(get(), get(), get(), selfLearningEngine = get()) }
+    single<SmartPlaylistGenerator> { SmartPlaylistGeneratorImpl(get(), get(), get(), selfLearningEngine = get()) }
     single<SmartShuffleEngine> { SmartShuffleEngineImpl(get(), get()) }
 }

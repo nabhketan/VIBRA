@@ -1,5 +1,6 @@
 package com.vibra.shared.ai.playlist
 
+import com.vibra.shared.ai.learning.SelfLearningEngine
 import com.vibra.shared.ai.models.AudioFeatures
 import com.vibra.shared.ai.models.GeneratedPlaylistResult
 import com.vibra.shared.ai.models.SmartPlaylistCriteria
@@ -16,7 +17,8 @@ import kotlin.math.abs
 class SmartPlaylistGeneratorImpl(
     private val musicRepository: MusicRepository,
     private val playlistRepository: PlaylistRepository,
-    private val aiAudioRepository: AiAudioRepository
+    private val aiAudioRepository: AiAudioRepository,
+    private val selfLearningEngine: SelfLearningEngine? = null
 ) : SmartPlaylistGenerator {
 
     private val json = Json { encodeDefaults = true }
@@ -31,11 +33,18 @@ class SmartPlaylistGeneratorImpl(
         val features = aiAudioRepository.getAllAudioFeatures()
         val classes = aiAudioRepository.getAllClassifications()
 
+        val contextName = criteria.presetType ?: criteria.title
         val scored = allSongs.mapNotNull { song ->
             val feat = features[song.id]
             val cls = classes[song.id]
-            val score = scoreSong(song, feat, cls, criteria)
-            if (score <= 0.15f) null else Pair(song, score)
+            val baseScore = scoreSong(song, feat, cls, criteria)
+            val adj = selfLearningEngine?.scorePersonalization(song, contextName, feat, cls)
+            if (adj?.isHardRejected == true) {
+                null
+            } else {
+                val finalScore = (baseScore + (adj?.deltaScore ?: 0f)).coerceIn(0f, 1.5f)
+                if (finalScore <= 0.15f) null else Pair(song, finalScore)
+            }
         }.sortedByDescending { it.second }
 
         // Select diverse tracks with artist variety cap and optional duration cap

@@ -264,6 +264,7 @@ fun VibraApp(
                                         VibraDestination.SEARCH to "Search",
                                         VibraDestination.LIBRARY to "Library",
                                         VibraDestination.PLAYLISTS to "Playlists",
+                                        VibraDestination.LEARNING to "Learning",
                                         VibraDestination.STATS to "Stats",
                                         VibraDestination.SETTINGS to "Settings"
                                     ).forEach { (dest, label) ->
@@ -862,6 +863,14 @@ private fun MainContent(
             recentlyAdded = recentlyAdded,
             currentSongId = playbackState.currentSong?.id,
             playlistRepository = playlistRepository,
+            onPlaySong = onPlaySong
+        )
+        VibraDestination.LEARNING -> com.vibra.ui.screens.LearningCenterScreen(
+            allSongs = allSongs,
+            selfLearningEngine = koinInject(),
+            analysisEngine = koinInject(),
+            recommendationEngine = koinInject(),
+            playlistGenerator = koinInject(),
             onPlaySong = onPlaySong
         )
         VibraDestination.STATS -> StatisticsScreen(

@@ -1,5 +1,6 @@
 package com.vibra.shared.ai.recommendation
 
+import com.vibra.shared.ai.learning.SelfLearningEngine
 import com.vibra.shared.ai.models.AudioFeatures
 import com.vibra.shared.ai.models.RecommendationItem
 import com.vibra.shared.ai.models.RecommendationWeights
@@ -15,7 +16,8 @@ class ContentRecommendationEngine(
     private val musicRepository: MusicRepository,
     private val aiAudioRepository: AiAudioRepository,
     private val similarityEngine: ContentSimilarityEngine,
-    private val defaultWeights: RecommendationWeights = RecommendationWeights()
+    private val defaultWeights: RecommendationWeights = RecommendationWeights(),
+    private val selfLearningEngine: SelfLearningEngine? = null
 ) : RecommendationEngine {
 
     override suspend fun getSimilarSongs(seed: Song, limit: Int): List<RecommendationItem> {
@@ -25,7 +27,7 @@ class ContentRecommendationEngine(
         val seedFeat = features[seed.id]
         val seedClass = classes[seed.id]
 
-        val ranked = allSongs.map { cand ->
+        val ranked = allSongs.mapNotNull { cand ->
             val sim = similarityEngine.computeFromCache(
                 seed = seed,
                 candidate = cand,
@@ -35,10 +37,24 @@ class ContentRecommendationEngine(
                 candClass = classes[cand.id],
                 weights = defaultWeights
             )
+            val adj = selfLearningEngine?.scorePersonalization(
+                song = cand,
+                context = seedClass?.primaryMood,
+                audioFeatures = features[cand.id],
+                autoClassification = classes[cand.id]
+            )
+            if (adj?.isHardRejected == true) return@mapNotNull null
+            val adjustedScore = (sim.score + (adj?.deltaScore ?: 0f) * defaultWeights.preferenceWeight.coerceAtLeast(0.25f)).coerceIn(0f, 1f)
+            val baseReason = buildExplanation(seed, cand, seedFeat, features[cand.id], seedClass, classes[cand.id], sim.factorBreakdown)
+            val reason = if (!adj?.reason.isNullOrBlank() && (adj?.deltaScore ?: 0f) >= 0.08f) {
+                "${adj!!.reason} • $baseReason"
+            } else {
+                baseReason
+            }
             RecommendationItem(
                 song = cand,
-                score = sim.score,
-                reason = buildExplanation(seed, cand, seedFeat, features[cand.id], seedClass, classes[cand.id], sim.factorBreakdown),
+                score = adjustedScore,
+                reason = reason,
                 factorBreakdown = sim.factorBreakdown
             )
         }.sortedByDescending { it.score }
@@ -117,16 +133,29 @@ class ContentRecommendationEngine(
         val seedIds = seeds.map { it.id }.toSet()
         return allSongs
             .filter { it.id !in seedIds }
-            .map { cand ->
+            .mapNotNull { cand ->
                 val best = seeds.map { s ->
                     s to similarityEngine.computeFromCache(s, cand, features[s.id], features[cand.id], classes[s.id], classes[cand.id], defaultWeights)
                 }.maxByOrNull { it.second.score }!!
+                val adj = selfLearningEngine?.scorePersonalization(
+                    song = cand,
+                    context = null,
+                    audioFeatures = features[cand.id],
+                    autoClassification = classes[cand.id]
+                )
+                if (adj?.isHardRejected == true) return@mapNotNull null
                 val repeatPenalty = if (cand.id in recentlyRecIds) 0.85f else 1.0f
-                val adjustedScore = (best.second.score * repeatPenalty).coerceIn(0f, 1f)
+                val adjustedScore = ((best.second.score + (adj?.deltaScore ?: 0f) * 0.45f) * repeatPenalty).coerceIn(0f, 1f)
+                val baseReason = buildExplanation(best.first, cand, features[best.first.id], features[cand.id], classes[best.first.id], classes[cand.id], best.second.factorBreakdown)
+                val reason = if (!adj?.reason.isNullOrBlank() && (adj?.deltaScore ?: 0f) >= 0.08f) {
+                    "${adj!!.reason} • $baseReason"
+                } else {
+                    baseReason
+                }
                 RecommendationItem(
                     song = cand,
                     score = adjustedScore,
-                    reason = buildExplanation(best.first, cand, features[best.first.id], features[cand.id], classes[best.first.id], classes[cand.id], best.second.factorBreakdown),
+                    reason = reason,
                     factorBreakdown = best.second.factorBreakdown
                 )
             }

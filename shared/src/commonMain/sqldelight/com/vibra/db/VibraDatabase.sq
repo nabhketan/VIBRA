@@ -207,7 +207,8 @@ CREATE TABLE TrackFeedback (
     feedbackType TEXT NOT NULL,
     signalStrength REAL NOT NULL DEFAULT 1.0,
     context TEXT,
-    createdAt INTEGER NOT NULL
+    createdAt INTEGER NOT NULL,
+    isUndone INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX idx_track_feedback_song ON TrackFeedback(songId);
@@ -267,6 +268,110 @@ CREATE TABLE AIModelVersion (
     isEnabled INTEGER NOT NULL DEFAULT 1,
     registeredAt INTEGER NOT NULL
 );
+
+-- Self-Learning AI Engine tables (v3)
+CREATE TABLE UserCorrections (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    domain TEXT NOT NULL,
+    originalValue TEXT,
+    correctedValue TEXT NOT NULL,
+    playlistContext TEXT,
+    feedbackType TEXT NOT NULL,
+    explicitness REAL NOT NULL DEFAULT 1.0,
+    weight REAL NOT NULL DEFAULT 1.0,
+    source TEXT NOT NULL DEFAULT 'USER_UI',
+    supersedesId TEXT,
+    isUndone INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_user_corr_song ON UserCorrections(songId, domain);
+CREATE INDEX idx_user_corr_created ON UserCorrections(createdAt DESC);
+CREATE INDEX idx_user_corr_active ON UserCorrections(isUndone);
+
+CREATE TABLE TrackClassificationOverrides (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    contextType TEXT NOT NULL,
+    contextKey TEXT NOT NULL,
+    originalValue TEXT,
+    correctedValue TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 1.0,
+    source TEXT NOT NULL DEFAULT 'USER_OVERRIDE',
+    correctionId TEXT REFERENCES UserCorrections(id) ON DELETE SET NULL,
+    isActive INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, contextType, contextKey)
+);
+
+CREATE INDEX idx_track_override_active ON TrackClassificationOverrides(isActive, contextType);
+
+CREATE TABLE UserPreferenceProfiles (
+    profileId TEXT NOT NULL PRIMARY KEY,
+    isPersonalizationEnabled INTEGER NOT NULL DEFAULT 1,
+    totalCorrections INTEGER NOT NULL DEFAULT 0,
+    totalFeedback INTEGER NOT NULL DEFAULT 0,
+    preferredBpmCenter REAL,
+    preferredEnergyCenter REAL,
+    decayHalfLifeDays REAL NOT NULL DEFAULT 60.0,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE PlaylistFeedback (
+    id TEXT NOT NULL PRIMARY KEY,
+    playlistId TEXT REFERENCES Playlist(id) ON DELETE SET NULL,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    playlistOrigin TEXT NOT NULL,
+    action TEXT NOT NULL,
+    originalContext TEXT,
+    targetContext TEXT,
+    weight REAL NOT NULL DEFAULT 1.0,
+    isUndone INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_pl_feedback_song ON PlaylistFeedback(songId);
+CREATE INDEX idx_pl_feedback_target ON PlaylistFeedback(targetContext);
+CREATE INDEX idx_pl_feedback_created ON PlaylistFeedback(createdAt DESC);
+
+CREATE TABLE LearnedMusicPatterns (
+    patternId TEXT NOT NULL PRIMARY KEY,
+    targetContext TEXT NOT NULL,
+    originalContext TEXT,
+    genreLabel TEXT,
+    moodLabel TEXT,
+    artistKey TEXT,
+    bpmCenter REAL,
+    bpmSpread REAL NOT NULL DEFAULT 24.0,
+    energyCenter REAL,
+    energySpread REAL NOT NULL DEFAULT 0.22,
+    acousticCenter REAL,
+    supportCount INTEGER NOT NULL DEFAULT 0,
+    positiveWeight REAL NOT NULL DEFAULT 0.0,
+    negativeWeight REAL NOT NULL DEFAULT 0.0,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    lastReinforcedAt INTEGER NOT NULL,
+    isUserEdited INTEGER NOT NULL DEFAULT 0,
+    isEnabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX idx_learned_pat_target ON LearnedMusicPatterns(targetContext);
+CREATE INDEX idx_learned_pat_enabled ON LearnedMusicPatterns(isEnabled);
+
+CREATE TABLE RecommendationFeedback (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    seedSongId TEXT REFERENCES Song(id) ON DELETE SET NULL,
+    context TEXT,
+    action TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 1.0,
+    reasonSnapshot TEXT,
+    isUndone INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_rec_fb_song ON RecommendationFeedback(songId);
+CREATE INDEX idx_rec_fb_created ON RecommendationFeedback(createdAt DESC);
 
 -- Queries: Songs
 selectAllSongs:
@@ -573,3 +678,118 @@ INSERT INTO PlaylistGenerationHistory(
 
 selectAllPlaylistGenerationHistory:
 SELECT * FROM PlaylistGenerationHistory ORDER BY createdAt DESC;
+
+-- Queries: Self-Learning AI Engine (v3)
+insertUserCorrection:
+INSERT INTO UserCorrections(
+    id, songId, domain, originalValue, correctedValue, playlistContext, feedbackType,
+    explicitness, weight, source, supersedesId, isUndone, createdAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllUserCorrections:
+SELECT * FROM UserCorrections ORDER BY createdAt DESC;
+
+selectActiveUserCorrections:
+SELECT * FROM UserCorrections WHERE isUndone = 0 ORDER BY createdAt DESC;
+
+selectActiveCorrectionsForSong:
+SELECT * FROM UserCorrections WHERE songId = ? AND isUndone = 0 ORDER BY createdAt DESC;
+
+markUserCorrectionUndone:
+UPDATE UserCorrections SET isUndone = ? WHERE id = ?;
+
+deleteUserCorrectionById:
+DELETE FROM UserCorrections WHERE id = ?;
+
+deleteAllUserCorrections:
+DELETE FROM UserCorrections;
+
+upsertTrackOverride:
+INSERT OR REPLACE INTO TrackClassificationOverrides(
+    songId, contextType, contextKey, originalValue, correctedValue, confidence,
+    source, correctionId, isActive, updatedAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllTrackOverrides:
+SELECT * FROM TrackClassificationOverrides WHERE isActive = 1;
+
+selectTrackOverridesForSong:
+SELECT * FROM TrackClassificationOverrides WHERE songId = ? AND isActive = 1;
+
+deleteTrackOverride:
+DELETE FROM TrackClassificationOverrides WHERE songId = ? AND contextType = ? AND contextKey = ?;
+
+deleteAllTrackOverrides:
+DELETE FROM TrackClassificationOverrides;
+
+upsertPreferenceProfile:
+INSERT OR REPLACE INTO UserPreferenceProfiles(
+    profileId, isPersonalizationEnabled, totalCorrections, totalFeedback,
+    preferredBpmCenter, preferredEnergyCenter, decayHalfLifeDays, updatedAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+selectPreferenceProfile:
+SELECT * FROM UserPreferenceProfiles WHERE profileId = ?;
+
+insertTrackFeedback:
+INSERT INTO TrackFeedback(id, songId, feedbackType, signalStrength, context, createdAt, isUndone)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectActiveTrackFeedback:
+SELECT * FROM TrackFeedback WHERE isUndone = 0 ORDER BY createdAt DESC;
+
+deleteAllTrackFeedback:
+DELETE FROM TrackFeedback;
+
+insertPlaylistFeedback:
+INSERT INTO PlaylistFeedback(
+    id, playlistId, songId, playlistOrigin, action, originalContext, targetContext,
+    weight, isUndone, createdAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectActivePlaylistFeedback:
+SELECT * FROM PlaylistFeedback WHERE isUndone = 0 ORDER BY createdAt DESC;
+
+deleteAllPlaylistFeedback:
+DELETE FROM PlaylistFeedback;
+
+upsertLearnedPattern:
+INSERT OR REPLACE INTO LearnedMusicPatterns(
+    patternId, targetContext, originalContext, genreLabel, moodLabel, artistKey,
+    bpmCenter, bpmSpread, energyCenter, energySpread, acousticCenter,
+    supportCount, positiveWeight, negativeWeight, confidence, lastReinforcedAt,
+    isUserEdited, isEnabled
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllLearnedPatterns:
+SELECT * FROM LearnedMusicPatterns ORDER BY confidence DESC, lastReinforcedAt DESC;
+
+deleteAutoLearnedPatterns:
+DELETE FROM LearnedMusicPatterns WHERE isUserEdited = 0;
+
+deleteAllLearnedPatterns:
+DELETE FROM LearnedMusicPatterns;
+
+deleteLearnedPatternById:
+DELETE FROM LearnedMusicPatterns WHERE patternId = ?;
+
+insertRecommendationFeedback:
+INSERT INTO RecommendationFeedback(
+    id, songId, seedSongId, context, action, weight, reasonSnapshot, isUndone, createdAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectActiveRecommendationFeedback:
+SELECT * FROM RecommendationFeedback WHERE isUndone = 0 ORDER BY createdAt DESC;
+
+deleteAllRecommendationFeedback:
+DELETE FROM RecommendationFeedback;
+
+deleteAllUserMusicPreferences:
+DELETE FROM UserMusicPreferences;
+
+upsertUserMusicPreference:
+INSERT OR REPLACE INTO UserMusicPreferences(prefKey, prefType, weight, sampleCount, updatedAt)
+VALUES (?, ?, ?, ?, ?);
+
+selectAllUserMusicPreferences:
+SELECT * FROM UserMusicPreferences ORDER BY weight DESC;

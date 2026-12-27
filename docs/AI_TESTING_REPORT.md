@@ -58,3 +58,18 @@
   2. Real 47-track run caught `SQLITE_BUSY` failures during concurrent Stage 3 writes (`32/47` classified initially, then `8` failed); fixed by enabling `WAL` + `busy_timeout=5000` in `DatabaseDriverFactory.jvm.kt` and adding a shared `AiSqliteWriteLock` mutex across `AiAudioRepository` and `AiMetadataRepository` (result: **`47/47` classified, `0` failures**).
   3. Energy formula saturated modern loudness-war mastered MP3s at `0.79` mean; recalibrated across `-22..-9 dBFS` with brightness & rhythm components (range now `0.16–0.94`, mean `0.72`).
 - **Not Executed in This Environment:** Android `MediaExtractor`+`MediaCodec` on-device decoding (compiled cleanly; no ADB device connected).
+
+### Offline Self-Learning AI Engine (`v2 -> v3`) & VIBRA Learning Center UI
+- **Build Result:** `BUILD SUCCESSFUL in 59s` (`:shared:jvmTest`, `:shared:testDebugUnitTest`, `:composeApp:compileKotlinDesktop`, `:composeApp:assembleDebug`)
+- **JVM Tests (`:shared:jvmTest`) — 17 passed, 0 failed, 0 errors** (including `SelfLearningEngineTest`, `Stage1MetadataIntegrationTest` `v1->v2->v3` migration, `TestSongsDatasetBenchmarkTest` `47/47`, `DspAndAiEnginesUnitTest`, `MetadataNormalizerAndFingerprintTest`, and all regression tests).
+- **Android Unit Tests (`:shared:testDebugUnitTest`) — 11 passed, 0 failed, 0 errors**.
+- **All 7 Mandatory Self-Learning Scenarios Verified in `SelfLearningEngineTest`:**
+  1. `Study -> Gym Mode` move persists across DB close/reopen restart (`EXPLICIT_TRACK_OVERRIDE`).
+  2. Correcting 2 similar energetic Punjabi tracks boosts unseen similar track `p3` (`> +0.25`) into `Gym Mode` without blindly generalizing to calm ballad `c1`.
+  3. Removing track `p2` from AI `Gym Mode` playlist records rejection & excludes it while leaving the original audio file intact on disk.
+  4. Correcting mood twice (`Calm -> Energetic`) applies latest correction; `undoCorrection` reverts cleanly back to `Calm`.
+  5. Complete offline execution verified (zero network/cloud dependencies anywhere in analysis, learning, playlist generation, or recommendations).
+  6. `resetLearningProfile()` clears corrections, patterns, overrides, and feedback while preserving all original `Song` metadata and `TrackAudioFeatures`.
+  7. Disabling personalization restores `AUDIO_DSP` classification and neutralizes preference boosts while preserving stored corrections safely.
+- **Additional Verifications:** Personal playlist add (`USER_CREATED`, `teachPreference = false`) creates zero AI corrections; single skip (`-0.12`) does not ban a track while explicit dislike (`-0.85`) strongly suppresses it.
+- **Not Executed in This Environment:** Visual UI screenshots / live touch testing of `LearningCenterScreen` on Android hardware (no ADB device connected).

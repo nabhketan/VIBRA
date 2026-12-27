@@ -1,0 +1,106 @@
+-- Migration 2 -> 3: VIBRA Offline Self-Learning AI Engine tables
+
+ALTER TABLE TrackFeedback ADD COLUMN isUndone INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS UserCorrections (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    domain TEXT NOT NULL,
+    originalValue TEXT,
+    correctedValue TEXT NOT NULL,
+    playlistContext TEXT,
+    feedbackType TEXT NOT NULL,
+    explicitness REAL NOT NULL DEFAULT 1.0,
+    weight REAL NOT NULL DEFAULT 1.0,
+    source TEXT NOT NULL DEFAULT 'USER_UI',
+    supersedesId TEXT,
+    isUndone INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_corr_song ON UserCorrections(songId, domain);
+CREATE INDEX IF NOT EXISTS idx_user_corr_created ON UserCorrections(createdAt DESC);
+CREATE INDEX IF NOT EXISTS idx_user_corr_active ON UserCorrections(isUndone);
+
+CREATE TABLE IF NOT EXISTS TrackClassificationOverrides (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    contextType TEXT NOT NULL,
+    contextKey TEXT NOT NULL,
+    originalValue TEXT,
+    correctedValue TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 1.0,
+    source TEXT NOT NULL DEFAULT 'USER_OVERRIDE',
+    correctionId TEXT REFERENCES UserCorrections(id) ON DELETE SET NULL,
+    isActive INTEGER NOT NULL DEFAULT 1,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, contextType, contextKey)
+);
+
+CREATE INDEX IF NOT EXISTS idx_track_override_active ON TrackClassificationOverrides(isActive, contextType);
+
+CREATE TABLE IF NOT EXISTS UserPreferenceProfiles (
+    profileId TEXT NOT NULL PRIMARY KEY,
+    isPersonalizationEnabled INTEGER NOT NULL DEFAULT 1,
+    totalCorrections INTEGER NOT NULL DEFAULT 0,
+    totalFeedback INTEGER NOT NULL DEFAULT 0,
+    preferredBpmCenter REAL,
+    preferredEnergyCenter REAL,
+    decayHalfLifeDays REAL NOT NULL DEFAULT 60.0,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS PlaylistFeedback (
+    id TEXT NOT NULL PRIMARY KEY,
+    playlistId TEXT REFERENCES Playlist(id) ON DELETE SET NULL,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    playlistOrigin TEXT NOT NULL,
+    action TEXT NOT NULL,
+    originalContext TEXT,
+    targetContext TEXT,
+    weight REAL NOT NULL DEFAULT 1.0,
+    isUndone INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pl_feedback_song ON PlaylistFeedback(songId);
+CREATE INDEX IF NOT EXISTS idx_pl_feedback_target ON PlaylistFeedback(targetContext);
+CREATE INDEX IF NOT EXISTS idx_pl_feedback_created ON PlaylistFeedback(createdAt DESC);
+
+CREATE TABLE IF NOT EXISTS LearnedMusicPatterns (
+    patternId TEXT NOT NULL PRIMARY KEY,
+    targetContext TEXT NOT NULL,
+    originalContext TEXT,
+    genreLabel TEXT,
+    moodLabel TEXT,
+    artistKey TEXT,
+    bpmCenter REAL,
+    bpmSpread REAL NOT NULL DEFAULT 24.0,
+    energyCenter REAL,
+    energySpread REAL NOT NULL DEFAULT 0.22,
+    acousticCenter REAL,
+    supportCount INTEGER NOT NULL DEFAULT 0,
+    positiveWeight REAL NOT NULL DEFAULT 0.0,
+    negativeWeight REAL NOT NULL DEFAULT 0.0,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    lastReinforcedAt INTEGER NOT NULL,
+    isUserEdited INTEGER NOT NULL DEFAULT 0,
+    isEnabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE INDEX IF NOT EXISTS idx_learned_pat_target ON LearnedMusicPatterns(targetContext);
+CREATE INDEX IF NOT EXISTS idx_learned_pat_enabled ON LearnedMusicPatterns(isEnabled);
+
+CREATE TABLE IF NOT EXISTS RecommendationFeedback (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    seedSongId TEXT REFERENCES Song(id) ON DELETE SET NULL,
+    context TEXT,
+    action TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 1.0,
+    reasonSnapshot TEXT,
+    isUndone INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rec_fb_song ON RecommendationFeedback(songId);
+CREATE INDEX IF NOT EXISTS idx_rec_fb_created ON RecommendationFeedback(createdAt DESC);
