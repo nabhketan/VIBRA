@@ -7,6 +7,8 @@
 | ID | Component | Version | Type | Source / License | Input Format | Platforms | Status |
 |---|---|---|---|---|---|---|---|
 | `vibra-metadata-v1` | `MetadataNormalizer` + `FileFingerprint` + `DuplicateDetector` | `1.0.0` | Deterministic rules + SHA-256 partial content hash | First-party VIBRA code | Extended `Song` metadata + head/mid/tail 64 KB audio file chunks (or full file if ≤ 192 KB) | Android, Windows (JVM) | Implemented & Verified (Stage 1) |
+| `vibra-dsp-v1` | `AudioFeatureExtractorImpl` + `DspMath` | `vibra-dsp-1.0.0` | Deterministic DSP (FFT, spectral centroid/rolloff/bandwidth, ZCR, 0.5 BPM fractional-lag comb-filter autocorrelation, 12-bin chroma) + documented heuristics (`acousticness`, `instrumentalness`, `danceability`) | First-party VIBRA code | Mono PCM float segment (up to 45 s @ 22,050 Hz) | Android (`MediaExtractor`+`MediaCodec`), Windows (`AudioSystem` WAV + Headless VLC) | Implemented & Verified (`47/47` MP3s) |
+| `vibra-classifier-hybrid-v1` | `HybridMoodClassifier` + `HybridGenreClassifier` | `vibra-classifier-hybrid-1.0.0` | Deterministic hybrid rules over measured DSP + embedded `GENRE` metadata (with `isUserOverride` priority) | First-party VIBRA code | `AudioFeatures` + normalized `Song` metadata | Android, Windows (JVM) | Implemented & Verified (`47/47` MP3s) |
 
 ## Future Model Governance Policy (Stage 3+)
 Before integrating any external ML model (e.g., via ONNX Runtime or LiteRT), the following fields MUST be documented here and inserted into the `AIModelVersion` table:

@@ -40,3 +40,21 @@
   1. `JdbcSqliteDriver` did not persist `PRAGMA foreign_keys = ON` across pooled/separate connections; fixed by passing `Properties().apply { put("foreign_keys", "true") }` to `JdbcSqliteDriver(url, props)`.
   2. `WindowsMetadataReader` and `AndroidMetadataReader` initialized `raw.title` to `song.title` (filename-derived when tags were missing), preventing `MetadataNormalizer` from stripping leading track prefixes (e.g., `"01 - Sunrise"` → `"Sunrise"`). Fixed by initializing tag fields to `null` and stripping filename-like fallback titles when no embedded tag exists.
 - **Not Executed in This Environment:** Live Android device/emulator MediaStore/SAF scanning and on-device `1.sqm` upgrade verification (no ADB device connected).
+
+### Stages 2–4, 6–7 + Real `test_songs` Benchmark (47 Local MP3 Files)
+- **Detailed Report:** See `docs/TEST_SONGS_REPORT.md`
+- **Build Result:** `BUILD SUCCESSFUL in 48s` (`:shared:jvmTest`, `:shared:testDebugUnitTest`, `:composeApp:compileKotlinDesktop`, `:composeApp:assembleDebug`)
+- **Dataset Results:**
+  - `47` MP3 files discovered (`273.41 MB`, prompt mentioned 50; exact count is `47`).
+  - Stage 1 metadata analysis: `47/47` completed (`1,271 ms`); `0` duplicates; missing genre `16/47`, missing track number `37/47`, missing year `9/47`, missing artist `3/47`, missing artwork `2/47`.
+  - Stage 2 real DSP extraction: **`47/47` succeeded, `0` failed** (`6,907 ms`).
+  - Stage 2 incremental cache pass 2: **`47/47` skipped, `0` re-analyzed** (`132 ms`).
+  - Stage 3 hybrid classification: **`47/47` classified, `0` failed**.
+  - Stage 6 playlists persisted: **Gym Mode** (9 tracks, avg `E=0.85`, `135 BPM`), **Study Mode** (9 tracks, avg `E=0.52`, `90 BPM`), **Relax Mode** (9 tracks, avg `E=0.52`, `87 BPM`).
+  - DB restart persistence verified after closing and reopening `shared/build/test-songs-bench/vibra_test_songs.db`.
+  - Zero original files in `test_songs/` modified.
+- **Bugs Caught & Fixed During Real Dataset Run:**
+  1. `DspAndAiEnginesUnitTest` caught half-time BPM lock (`60.09` instead of `120 BPM`) caused by discrete hop quantization; upgraded to continuous `0.5 BPM` fractional-lag comb filter (`0.65 * ac(lag) + 0.35 * ac(2*lag)`).
+  2. Real 47-track run caught `SQLITE_BUSY` failures during concurrent Stage 3 writes (`32/47` classified initially, then `8` failed); fixed by enabling `WAL` + `busy_timeout=5000` in `DatabaseDriverFactory.jvm.kt` and adding a shared `AiSqliteWriteLock` mutex across `AiAudioRepository` and `AiMetadataRepository` (result: **`47/47` classified, `0` failures**).
+  3. Energy formula saturated modern loudness-war mastered MP3s at `0.79` mean; recalibrated across `-22..-9 dBFS` with brightness & rhythm components (range now `0.16–0.94`, mean `0.72`).
+- **Not Executed in This Environment:** Android `MediaExtractor`+`MediaCodec` on-device decoding (compiled cleanly; no ADB device connected).

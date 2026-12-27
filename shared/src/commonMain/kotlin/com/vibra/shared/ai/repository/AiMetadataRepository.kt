@@ -14,16 +14,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 
 class AiMetadataRepository(
     private val db: VibraDatabase
 ) {
     private val queries = db.vibraDatabaseQueries
+    private val writeMutex get() = AiSqliteWriteLock.mutex
 
     suspend fun saveNormalizedMetadata(metadata: NormalizedTrackMetadata) = withContext(Dispatchers.Default) {
         val artistId = MetadataNormalizer.stableEntityId("artist", metadata.normalizedArtist)
         val albumId = MetadataNormalizer.stableEntityId("album", "${metadata.normalizedAlbum}_$artistId")
+        writeMutex.withLock {
         db.transaction {
             queries.upsertArtist(artistId, metadata.artistName, metadata.artworkUri)
             queries.upsertAlbum(albumId, metadata.albumTitle, artistId, metadata.year?.toLong(), metadata.artworkUri)
@@ -52,10 +56,13 @@ class AiMetadataRepository(
                 id = metadata.songId
             )
         }
+        }
     }
 
     suspend fun updateAvailability(songId: String, isAvailable: Boolean) = withContext(Dispatchers.Default) {
-        queries.updateSongAvailability(if (isAvailable) 1L else 0L, songId)
+        writeMutex.withLock {
+            queries.updateSongAvailability(if (isAvailable) 1L else 0L, songId)
+        }
     }
 
     suspend fun getAnalysisState(songId: String, stage: AnalysisStage): TrackAnalysisState? =
@@ -76,17 +83,19 @@ class AiMetadataRepository(
         }
 
     suspend fun upsertAnalysisState(state: TrackAnalysisState) = withContext(Dispatchers.Default) {
-        queries.upsertAnalysisStatus(
-            songId = state.songId,
-            stage = state.stage.name,
-            status = state.status.name,
-            fileFingerprint = state.fileFingerprint,
-            lastModifiedMs = state.lastModifiedMs,
-            analysisVersion = state.analysisVersion,
-            retryCount = state.retryCount.toLong(),
-            errorMessage = state.errorMessage,
-            updatedAt = state.updatedAt
-        )
+        writeMutex.withLock {
+            queries.upsertAnalysisStatus(
+                songId = state.songId,
+                stage = state.stage.name,
+                status = state.status.name,
+                fileFingerprint = state.fileFingerprint,
+                lastModifiedMs = state.lastModifiedMs,
+                analysisVersion = state.analysisVersion,
+                retryCount = state.retryCount.toLong(),
+                errorMessage = state.errorMessage,
+                updatedAt = state.updatedAt
+            )
+        }
     }
 
     suspend fun isTrackUnchanged(

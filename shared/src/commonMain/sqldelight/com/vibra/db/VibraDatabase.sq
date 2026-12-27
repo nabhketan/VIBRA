@@ -497,3 +497,79 @@ upsertModelVersion:
 INSERT OR REPLACE INTO AIModelVersion(
     id, component, version, source, license, inputFormat, supportedPlatforms, isEnabled, registeredAt
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Queries: TrackAudioFeatures
+selectAllAudioFeatures:
+SELECT * FROM TrackAudioFeatures;
+
+selectAudioFeaturesBySongId:
+SELECT * FROM TrackAudioFeatures WHERE songId = ?;
+
+upsertAudioFeatures:
+INSERT OR REPLACE INTO TrackAudioFeatures(
+    songId, bpm, tempoConfidence, energy, loudnessDb, spectralCentroidHz, spectralRolloffHz,
+    zeroCrossingRate, spectralBandwidthHz, rhythmStrength, chromaJson, instrumentalness,
+    danceability, acousticness, analyzedDurationMs, sampleRateHz, analysisVersion, status,
+    errorMessage, updatedAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- Queries: TrackClassification, TrackMood, TrackGenre
+selectAllTrackClassifications:
+SELECT * FROM TrackClassification;
+
+selectTrackClassificationBySongId:
+SELECT * FROM TrackClassification WHERE songId = ?;
+
+upsertTrackClassification:
+INSERT OR REPLACE INTO TrackClassification(
+    songId, primaryMood, primaryGenre, confidence, source, isUserOverride, modelVersion, updatedAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllTrackMoods:
+SELECT * FROM TrackMood;
+
+selectMoodsForSong:
+SELECT * FROM TrackMood WHERE songId = ? ORDER BY confidence DESC;
+
+upsertTrackMood:
+INSERT OR REPLACE INTO TrackMood(songId, moodLabel, confidence, source, isUserOverride, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?);
+
+deleteAutoMoodsForSong:
+DELETE FROM TrackMood WHERE songId = ? AND isUserOverride = 0;
+
+deleteAllMoodsForSong:
+DELETE FROM TrackMood WHERE songId = ?;
+
+selectAllTrackGenres:
+SELECT * FROM TrackGenre;
+
+selectGenresForSong:
+SELECT * FROM TrackGenre WHERE songId = ? ORDER BY confidence DESC;
+
+upsertTrackGenre:
+INSERT OR REPLACE INTO TrackGenre(songId, genreLabel, confidence, source, isUserOverride, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?);
+
+deleteAutoGenresForSong:
+DELETE FROM TrackGenre WHERE songId = ? AND isUserOverride = 0;
+
+deleteAllGenresForSong:
+DELETE FROM TrackGenre WHERE songId = ?;
+
+-- Queries: RecommendationHistory & PlaylistGenerationHistory
+insertRecommendationHistory:
+INSERT INTO RecommendationHistory(id, songId, seedSongId, score, reason, outcome, recommendedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+selectRecentRecommendedSongIds:
+SELECT songId FROM RecommendationHistory WHERE recommendedAt >= ? ORDER BY recommendedAt DESC;
+
+insertPlaylistGenerationHistory:
+INSERT INTO PlaylistGenerationHistory(
+    id, playlistId, prompt, presetType, criteriaJson, requestedDurationMs,
+    actualDurationMs, trackCount, createdAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectAllPlaylistGenerationHistory:
+SELECT * FROM PlaylistGenerationHistory ORDER BY createdAt DESC;

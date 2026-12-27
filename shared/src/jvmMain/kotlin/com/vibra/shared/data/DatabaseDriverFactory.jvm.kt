@@ -18,9 +18,14 @@ actual class DatabaseDriverFactory {
     companion object {
         fun createOrMigrateDriver(dbFile: File): SqlDriver {
             val dbExists = dbFile.exists() && dbFile.length() > 0L
-            val props = Properties().apply { put("foreign_keys", "true") }
+            val props = Properties().apply {
+                put("foreign_keys", "true")
+                put("busy_timeout", "5000")
+            }
             val driver = JdbcSqliteDriver("jdbc:sqlite:${dbFile.absolutePath}", props)
             driver.execute(null, "PRAGMA foreign_keys = ON;", 0)
+            driver.execute(null, "PRAGMA busy_timeout = 5000;", 0)
+            runCatching { driver.execute(null, "PRAGMA journal_mode = WAL;", 0) }
             migrateIfNeeded(driver, dbExists)
             return driver
         }
