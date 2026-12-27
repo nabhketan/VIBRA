@@ -1,9 +1,11 @@
 package com.vibra.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -54,13 +56,13 @@ import com.vibra.shared.theme.DynamicPalette
 import com.vibra.shared.visualizer.AudioVisualizer
 import com.vibra.ui.components.AddFolderAndDevicesDialog
 import com.vibra.ui.components.DefaultVibraArtwork
+import com.vibra.ui.components.EmbeddedAudioVisualizer
+import com.vibra.ui.components.EmbeddedLyricsView
 import com.vibra.ui.components.EqualizerDialog
-import com.vibra.ui.components.LyricsOverlay
 import com.vibra.ui.components.QueueDialog
 import com.vibra.ui.components.SidebarWaveformLogo
 import com.vibra.ui.components.SongMoreMenuButton
 import com.vibra.ui.components.VibraColors
-import com.vibra.ui.components.VisualizerOverlay
 import com.vibra.ui.navigation.VibraDestination
 import com.vibra.ui.screens.HomeScreen
 import com.vibra.ui.screens.LibraryScreen
@@ -116,11 +118,17 @@ fun VibraApp(
     var crossfadeMs by remember { mutableStateOf(0) }
     var gaplessEnabled by remember { mutableStateOf(true) }
     var normalizationEnabled by remember { mutableStateOf(false) }
+    var audioBoosterEnabled by remember { mutableStateOf(false) }
+    var audioBoosterPercent by remember { mutableStateOf(100) }
 
     LaunchedEffect(Unit) {
         playbackRestorer.startObservingAndRestore()
         sessionTracker.startTracking()
-        audioPlayer.setVolumeBoost(100)
+        val savedBoostEnabled = themeRepository.getSetting("audio_booster_enabled") == "true"
+        val savedBoostPercent = (themeRepository.getSetting("audio_booster_percent")?.toIntOrNull() ?: 100).coerceIn(100, 600)
+        audioBoosterEnabled = savedBoostEnabled
+        audioBoosterPercent = savedBoostPercent
+        audioPlayer.setVolumeBoost(if (savedBoostEnabled) savedBoostPercent else 100)
         sidebarCollapsed = themeRepository.getSetting("sidebar_collapsed") == "true"
         val savedEq = themeRepository.getSetting("eq_bands_db")
         if (!savedEq.isNullOrBlank()) {
@@ -167,8 +175,6 @@ fun VibraApp(
         }
     }
     var showNowPlaying by remember { mutableStateOf(false) }
-    var showLyrics by remember { mutableStateOf(false) }
-    var showVisualizer by remember { mutableStateOf(false) }
     var showQueueDialog by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
     var showAddFolderDialog by remember { mutableStateOf(false) }
@@ -282,8 +288,6 @@ fun VibraApp(
                                             selected = selected,
                                             collapsed = sidebarCollapsed,
                                             onClick = {
-                                                showLyrics = false
-                                                showVisualizer = false
                                                 currentDestination = dest
                                             }
                                         )
@@ -324,6 +328,8 @@ fun VibraApp(
                                         crossfadeMs = crossfadeMs,
                                         gaplessEnabled = gaplessEnabled,
                                         normalizationEnabled = normalizationEnabled,
+                                        audioBoosterEnabled = audioBoosterEnabled,
+                                        audioBoosterPercent = audioBoosterPercent,
                                         onApplyEqBands = { bands ->
                                             eqBandsDb = bands
                                             audioPlayer.setEqualizerBands(bands)
@@ -345,6 +351,19 @@ fun VibraApp(
                                             normalizationEnabled = en
                                             audioPlayer.setAudioNormalizationEnabled(en)
                                             scope.launch { themeRepository.setSetting("normalization_enabled", en.toString()) }
+                                        },
+                                        onAudioBoosterEnabledChange = { en ->
+                                            audioBoosterEnabled = en
+                                            audioPlayer.setVolumeBoost(if (en) audioBoosterPercent else 100)
+                                            scope.launch { themeRepository.setSetting("audio_booster_enabled", en.toString()) }
+                                        },
+                                        onAudioBoosterPercentChange = { percent ->
+                                            val clamped = percent.coerceIn(100, 600)
+                                            audioBoosterPercent = clamped
+                                            if (audioBoosterEnabled) {
+                                                audioPlayer.setVolumeBoost(clamped)
+                                            }
+                                            scope.launch { themeRepository.setSetting("audio_booster_percent", clamped.toString()) }
                                         },
                                         onRequestOverlayPermission = onRequestOverlayPermission,
                                         onNavigateToLibrary = { currentDestination = VibraDestination.LIBRARY },
@@ -412,27 +431,6 @@ fun VibraApp(
                                             scope.launch { playlistRepository.createPlaylist(name) }
                                         }
                                     )
-
-                                    if (showLyrics && playbackState.currentSong != null) {
-                                        LyricsOverlay(
-                                            song = playbackState.currentSong!!,
-                                            positionMs = playbackState.positionMs,
-                                            durationMs = playbackState.durationMs,
-                                            lyricsRepository = lyricsRepository,
-                                            onSeekTo = { pos -> scope.launch { audioPlayer.seekTo(pos) } },
-                                            onClose = { showLyrics = false }
-                                        )
-                                    }
-
-                                    if (showVisualizer && playbackState.currentSong != null) {
-                                        VisualizerOverlay(
-                                            song = playbackState.currentSong!!,
-                                            isPlaying = playbackState.isPlaying,
-                                            audioVisualizer = audioVisualizer,
-                                            onRequestAudioPermission = onRequestAudioPermission,
-                                            onClose = { showVisualizer = false }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -454,7 +452,6 @@ fun VibraApp(
                         onPrevious = { scope.launch { audioPlayer.skipToPrevious() } },
                         onSeek = { pos -> scope.launch { audioPlayer.seekTo(pos) } },
                         onVolumeChange = { audioPlayer.setVolume(it) },
-                        onVolumeBoostChange = { audioPlayer.setVolumeBoost(it) },
                         onToggleShuffle = { audioPlayer.setShuffleEnabled(!playbackState.isShuffleEnabled) },
                         onCycleRepeat = {
                             val next = when (playbackState.repeatMode) {
@@ -526,8 +523,6 @@ fun VibraApp(
                                         label = { Text(dest.label) },
                                         selected = currentDestination == dest,
                                         onClick = {
-                                            showLyrics = false
-                                            showVisualizer = false
                                             currentDestination = dest
                                             scope.launch { drawerState.close() }
                                         }
@@ -565,6 +560,8 @@ fun VibraApp(
                                 crossfadeMs = crossfadeMs,
                                 gaplessEnabled = gaplessEnabled,
                                 normalizationEnabled = normalizationEnabled,
+                                audioBoosterEnabled = audioBoosterEnabled,
+                                audioBoosterPercent = audioBoosterPercent,
                                 onApplyEqBands = { bands ->
                                     eqBandsDb = bands
                                     audioPlayer.setEqualizerBands(bands)
@@ -586,6 +583,19 @@ fun VibraApp(
                                     normalizationEnabled = en
                                     audioPlayer.setAudioNormalizationEnabled(en)
                                     scope.launch { themeRepository.setSetting("normalization_enabled", en.toString()) }
+                                },
+                                onAudioBoosterEnabledChange = { en ->
+                                    audioBoosterEnabled = en
+                                    audioPlayer.setVolumeBoost(if (en) audioBoosterPercent else 100)
+                                    scope.launch { themeRepository.setSetting("audio_booster_enabled", en.toString()) }
+                                },
+                                onAudioBoosterPercentChange = { percent ->
+                                    val clamped = percent.coerceIn(100, 600)
+                                    audioBoosterPercent = clamped
+                                    if (audioBoosterEnabled) {
+                                        audioPlayer.setVolumeBoost(clamped)
+                                    }
+                                    scope.launch { themeRepository.setSetting("audio_booster_percent", clamped.toString()) }
                                 },
                                 onRequestOverlayPermission = onRequestOverlayPermission,
                                 onNavigateToLibrary = { currentDestination = VibraDestination.LIBRARY },
@@ -653,27 +663,6 @@ fun VibraApp(
                                     scope.launch { playlistRepository.createPlaylist(name) }
                                 }
                             )
-
-                            if (showLyrics && playbackState.currentSong != null) {
-                                LyricsOverlay(
-                                    song = playbackState.currentSong!!,
-                                    positionMs = playbackState.positionMs,
-                                    durationMs = playbackState.durationMs,
-                                    lyricsRepository = lyricsRepository,
-                                    onSeekTo = { pos -> scope.launch { audioPlayer.seekTo(pos) } },
-                                    onClose = { showLyrics = false }
-                                )
-                            }
-
-                            if (showVisualizer && playbackState.currentSong != null) {
-                                VisualizerOverlay(
-                                    song = playbackState.currentSong!!,
-                                    isPlaying = playbackState.isPlaying,
-                                    audioVisualizer = audioVisualizer,
-                                    onRequestAudioPermission = onRequestAudioPermission,
-                                    onClose = { showVisualizer = false }
-                                )
-                            }
                         }
                         }
                     }
@@ -688,12 +677,14 @@ fun VibraApp(
                 NowPlayingOverlay(
                     state = playbackState,
                     playlists = playlists,
+                    audioVisualizer = audioVisualizer,
+                    lyricsRepository = lyricsRepository,
+                    onRequestAudioPermission = onRequestAudioPermission,
                     onClose = { showNowPlaying = false },
                     onTogglePlay = { scope.launch { audioPlayer.togglePlayPause() } },
                     onNext = { scope.launch { audioPlayer.skipToNext() } },
                     onPrevious = { scope.launch { audioPlayer.skipToPrevious() } },
                     onSeek = { pos -> scope.launch { audioPlayer.seekTo(pos) } },
-                    onVolumeBoostChange = { audioPlayer.setVolumeBoost(it) },
                     onToggleShuffle = { audioPlayer.setShuffleEnabled(!playbackState.isShuffleEnabled) },
                     onCycleRepeat = {
                         val next = when (playbackState.repeatMode) {
@@ -713,16 +704,8 @@ fun VibraApp(
                     onOpenWithSong = { song -> platformActions.openWithSong(song) },
                     onRemoveFromLibrary = { song -> scope.launch { musicRepository.deleteSong(song.id) } },
                     onOpenQueue = { showQueueDialog = true },
-                    onOpenLyrics = { showNowPlaying = false; showLyrics = true },
-                    onOpenVisualizer = { showNowPlaying = false; showVisualizer = true },
                     onEnterPip = onEnterPip,
                     onOpenEqualizer = { showEqualizerDialog = true },
-                    onCycleSpeed = {
-                        val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                        val idx = speeds.indexOfFirst { kotlin.math.abs(it - playbackState.playbackSpeed) < 0.05f }
-                        val nextSpeed = speeds[(idx + 1) % speeds.size]
-                        audioPlayer.setPlaybackSpeed(nextSpeed)
-                    },
                     sleepRemainingMs = sleepRemainingMs,
                     sleepEndOfTrack = sleepEndOfTrack,
                     onStartSleepMinutes = { sleepTimer.startTimerMinutes(it) },
@@ -830,10 +813,14 @@ private fun MainContent(
     crossfadeMs: Int,
     gaplessEnabled: Boolean,
     normalizationEnabled: Boolean,
+    audioBoosterEnabled: Boolean,
+    audioBoosterPercent: Int,
     onApplyEqBands: (List<Float>) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
     onGaplessChange: (Boolean) -> Unit,
     onNormalizationChange: (Boolean) -> Unit,
+    onAudioBoosterEnabledChange: (Boolean) -> Unit,
+    onAudioBoosterPercentChange: (Int) -> Unit,
     onRequestOverlayPermission: (() -> Unit)?,
     onNavigateToLibrary: () -> Unit,
     onOpenPlaylists: () -> Unit = {},
@@ -954,10 +941,14 @@ private fun MainContent(
             crossfadeMs = crossfadeMs,
             gaplessEnabled = gaplessEnabled,
             normalizationEnabled = normalizationEnabled,
+            audioBoosterEnabled = audioBoosterEnabled,
+            audioBoosterPercent = audioBoosterPercent,
             onApplyEqBands = onApplyEqBands,
             onCrossfadeChange = onCrossfadeChange,
             onGaplessChange = onGaplessChange,
             onNormalizationChange = onNormalizationChange,
+            onAudioBoosterEnabledChange = onAudioBoosterEnabledChange,
+            onAudioBoosterPercentChange = onAudioBoosterPercentChange,
             onRequestOverlayPermission = onRequestOverlayPermission,
             themeRepository = themeRepository,
             widgetController = widgetController,
@@ -1044,64 +1035,6 @@ private fun OfflineBanner(onRetry: () -> Unit) {
 }
 
 @Composable
-private fun VolumeBoostDialog(
-    currentPercent: Int,
-    onPercentChange: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Volume Boost ($currentPercent%)") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "Boost audio output from 100% up to 600% with real-time limiter protection. Automatically resets to 100% on restart or headphone connection.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VibraColors.TextSecondary
-                )
-                Slider(
-                    value = currentPercent.toFloat(),
-                    onValueChange = { onPercentChange(it.toInt().coerceIn(100, 600)) },
-                    valueRange = 100f..600f
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("100%", style = MaterialTheme.typography.labelSmall, color = VibraColors.TextSecondary)
-                    Text("$currentPercent%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (currentPercent > 150) Color(0xFFFF6352) else VibraColors.Accent)
-                    Text("600%", style = MaterialTheme.typography.labelSmall, color = VibraColors.TextSecondary)
-                }
-                if (currentPercent > 150) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0x33FF6352))
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = Color(0xFFFF6352), modifier = Modifier.size(18.dp))
-                        Text(
-                            "Warning: Volume boost above 150% may damage your hearing or speakers.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFFFB4AB)
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Done") }
-        },
-        dismissButton = {
-            TextButton(onClick = { onPercentChange(100) }) { Text("Reset 100%") }
-        }
-    )
-}
-
-@Composable
 private fun DesktopPlayerBar(
     state: PlaybackState,
     onTogglePlay: () -> Unit,
@@ -1109,7 +1042,6 @@ private fun DesktopPlayerBar(
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolumeChange: (Float) -> Unit,
-    onVolumeBoostChange: (Int) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -1117,7 +1049,6 @@ private fun DesktopPlayerBar(
     onExpandNowPlaying: () -> Unit
 ) {
     val progress = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
-    var showBoostDialog by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -1229,28 +1160,12 @@ private fun DesktopPlayerBar(
                 }
             }
 
-            // Right: Boost pill, Queue, Second-panel icon, Volume icon + slider
+            // Right: Queue, Second-panel icon, Volume icon + slider
             Row(
                 modifier = Modifier.weight(0.28f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {
-                TextButton(
-                    onClick = { showBoostDialog = true },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    Text(
-                        "${state.volumeBoostPercent}%",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = when {
-                            state.volumeBoostPercent > 150 -> Color(0xFFFF6352)
-                            state.volumeBoostPercent > 100 -> VibraColors.Accent
-                            else -> VibraColors.TextSecondary
-                        }
-                    )
-                }
                 IconButton(onClick = onOpenQueue, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Queue", tint = VibraColors.TextSecondary, modifier = Modifier.size(18.dp))
                 }
@@ -1265,14 +1180,6 @@ private fun DesktopPlayerBar(
                 )
             }
         }
-    }
-
-    if (showBoostDialog) {
-        VolumeBoostDialog(
-            currentPercent = state.volumeBoostPercent,
-            onPercentChange = onVolumeBoostChange,
-            onDismiss = { showBoostDialog = false }
-        )
     }
 }
 
@@ -1313,16 +1220,30 @@ private fun MobileMiniPlayer(
     }
 }
 
+private enum class ThumbnailDisplayMode {
+    ARTWORK,
+    VISUALIZER,
+    LYRICS;
+
+    fun next(): ThumbnailDisplayMode = when (this) {
+        ARTWORK -> VISUALIZER
+        VISUALIZER -> LYRICS
+        LYRICS -> ARTWORK
+    }
+}
+
 @Composable
 private fun NowPlayingOverlay(
     state: PlaybackState,
     playlists: List<Playlist>,
+    audioVisualizer: AudioVisualizer,
+    lyricsRepository: LyricsRepository,
+    onRequestAudioPermission: (() -> Unit)?,
     onClose: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
-    onVolumeBoostChange: (Int) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
     onPlayNext: (Song) -> Unit,
@@ -1335,11 +1256,8 @@ private fun NowPlayingOverlay(
     onOpenWithSong: (Song) -> Unit,
     onRemoveFromLibrary: (Song) -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenLyrics: () -> Unit,
-    onOpenVisualizer: () -> Unit,
     onEnterPip: (() -> Unit)?,
     onOpenEqualizer: () -> Unit,
-    onCycleSpeed: () -> Unit,
     sleepRemainingMs: Long?,
     sleepEndOfTrack: Boolean,
     onStartSleepMinutes: (Int) -> Unit,
@@ -1348,192 +1266,239 @@ private fun NowPlayingOverlay(
 ) {
     val song = state.currentSong ?: return
     var showSleepMenu by remember { mutableStateOf(false) }
-    var showBoostDialog by remember { mutableStateOf(false) }
+    var displayMode by remember(song.id) { mutableStateOf(ThumbnailDisplayMode.ARTWORK) }
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val thumbnailSize = if (maxWidth >= 600.dp && maxHeight >= 700.dp) 320.dp else 280.dp
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close")
-                }
-                Text("Now Playing", style = MaterialTheme.typography.titleMedium)
-                Row {
-                    Box {
-                        IconButton(onClick = { showSleepMenu = true }) {
-                            Icon(
-                                Icons.Rounded.Bedtime,
-                                contentDescription = "Sleep Timer",
-                                tint = if (sleepRemainingMs != null || sleepEndOfTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {
-                            listOf(15, 30, 45, 60).forEach { mins ->
-                                DropdownMenuItem(
-                                    text = { Text("$mins minutes") },
-                                    onClick = {
-                                        onStartSleepMinutes(mins)
-                                        showSleepMenu = false
-                                    }
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("End of Track") },
-                                onClick = {
-                                    onStartSleepEndOfTrack()
-                                    showSleepMenu = false
-                                }
-                            )
-                            if (sleepRemainingMs != null || sleepEndOfTrack) {
-                                DropdownMenuItem(
-                                    text = { Text("Cancel Timer") },
-                                    onClick = {
-                                        onCancelSleep()
-                                        showSleepMenu = false
-                                    }
-                                )
-                            }
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Close")
                     }
-                    TextButton(onClick = { showBoostDialog = true }) {
-                        Text(
-                            "${state.volumeBoostPercent}%",
-                            color = if (state.volumeBoostPercent > 150) Color(0xFFFF6352) else MaterialTheme.colorScheme.primary
+                    Text("Now Playing", style = MaterialTheme.typography.titleMedium)
+                    Row {
+                        Box {
+                            IconButton(onClick = { showSleepMenu = true }) {
+                                Icon(
+                                    Icons.Rounded.Bedtime,
+                                    contentDescription = "Sleep Timer",
+                                    tint = if (sleepRemainingMs != null || sleepEndOfTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            DropdownMenu(expanded = showSleepMenu, onDismissRequest = { showSleepMenu = false }) {
+                                listOf(15, 30, 45, 60).forEach { mins ->
+                                    DropdownMenuItem(
+                                        text = { Text("$mins minutes") },
+                                        onClick = {
+                                            onStartSleepMinutes(mins)
+                                            showSleepMenu = false
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("End of Track") },
+                                    onClick = {
+                                        onStartSleepEndOfTrack()
+                                        showSleepMenu = false
+                                    }
+                                )
+                                if (sleepRemainingMs != null || sleepEndOfTrack) {
+                                    DropdownMenuItem(
+                                        text = { Text("Cancel Timer") },
+                                        onClick = {
+                                            onCancelSleep()
+                                            showSleepMenu = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (onEnterPip != null) {
+                            IconButton(onClick = onEnterPip) {
+                                Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Picture in Picture")
+                            }
+                        }
+                        IconButton(onClick = onOpenEqualizer) {
+                            Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer")
+                        }
+                        IconButton(onClick = onOpenQueue) {
+                            Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Queue")
+                        }
+                        SongMoreMenuButton(
+                            song = song,
+                            playlists = playlists,
+                            onPlayNow = {},
+                            onPlayNext = onPlayNext,
+                            onAddToQueue = onAddToQueue,
+                            onToggleFavorite = onToggleFavorite,
+                            onAddToPlaylist = onAddToPlaylist,
+                            onGoToAlbum = onGoToAlbum,
+                            onGoToArtist = onGoToArtist,
+                            onShare = onShareSong,
+                            onOpenWith = onOpenWithSong,
+                            onRemoveFromLibrary = onRemoveFromLibrary
                         )
                     }
-                    TextButton(onClick = onCycleSpeed) {
-                        Text("${state.playbackSpeed}x")
-                    }
-                    if (onEnterPip != null) {
-                        IconButton(onClick = onEnterPip) {
-                            Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "Picture in Picture")
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                // Interactive 3-state thumbnail: Artwork -> Audio Visualizer -> Lyrics -> Artwork
+                Box(
+                    modifier = Modifier
+                        .size(thumbnailSize)
+                        .clip(RoundedCornerShape(24.dp))
+                ) {
+                    AnimatedContent(
+                        targetState = displayMode,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "thumbnail_display_mode",
+                        modifier = Modifier.fillMaxSize()
+                    ) { mode ->
+                        when (mode) {
+                            ThumbnailDisplayMode.ARTWORK -> {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable { displayMode = displayMode.next() }
+                                ) {
+                                    DefaultVibraArtwork(song.artworkUri, song.title, thumbnailSize, 24.dp)
+                                }
+                            }
+                            ThumbnailDisplayMode.VISUALIZER -> {
+                                EmbeddedAudioVisualizer(
+                                    song = song,
+                                    isPlaying = state.isPlaying,
+                                    audioVisualizer = audioVisualizer,
+                                    onRequestAudioPermission = onRequestAudioPermission,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable { displayMode = displayMode.next() }
+                                )
+                            }
+                            ThumbnailDisplayMode.LYRICS -> {
+                                EmbeddedLyricsView(
+                                    song = song,
+                                    positionMs = state.positionMs,
+                                    durationMs = state.durationMs,
+                                    lyricsRepository = lyricsRepository,
+                                    onSeekTo = onSeek,
+                                    onCycleState = { displayMode = displayMode.next() },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                         }
                     }
-                    IconButton(onClick = onOpenVisualizer) {
-                        Icon(Icons.Rounded.GraphicEq, contentDescription = "Visualizer")
-                    }
-                    IconButton(onClick = onOpenEqualizer) {
-                        Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer")
-                    }
-                    IconButton(onClick = onOpenLyrics) {
-                        Icon(Icons.Rounded.Lyrics, contentDescription = "Lyrics")
-                    }
-                    IconButton(onClick = onOpenQueue) {
-                        Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = "Queue")
-                    }
-                    SongMoreMenuButton(
-                        song = song,
-                        playlists = playlists,
-                        onPlayNow = {},
-                        onPlayNext = onPlayNext,
-                        onAddToQueue = onAddToQueue,
-                        onToggleFavorite = onToggleFavorite,
-                        onAddToPlaylist = onAddToPlaylist,
-                        onGoToAlbum = onGoToAlbum,
-                        onGoToArtist = onGoToArtist,
-                        onShare = onShareSong,
-                        onOpenWith = onOpenWithSong,
-                        onRemoveFromLibrary = onRemoveFromLibrary
-                    )
                 }
-            }
 
-            Spacer(Modifier.weight(1f))
-
-            DefaultVibraArtwork(song.artworkUri, song.title, 280.dp, 24.dp)
-
-            Spacer(Modifier.height(28.dp))
-            Text(song.title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.artistName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-            Spacer(Modifier.height(20.dp))
-            Slider(
-                value = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f,
-                onValueChange = { frac ->
-                    if (state.durationMs > 0) onSeek((frac * state.durationMs).toLong())
-                },
-                modifier = Modifier.fillMaxWidth(0.9f)
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(0.9f),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelMedium)
-                Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelMedium)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                IconButton(onClick = onToggleShuffle) {
-                    Icon(
-                        Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (state.isShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onPrevious) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
-                }
-                FilledIconButton(
-                    onClick = onTogglePlay,
-                    modifier = Modifier.size(64.dp),
-                    shape = CircleShape
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = "Play/Pause",
-                        modifier = Modifier.size(36.dp)
+                    ThumbnailDisplayMode.entries.forEach { mode ->
+                        val active = mode == displayMode
+                        val width by animateDpAsState(if (active) 20.dp else 6.dp, label = "mode_dot_width")
+                        Box(
+                            modifier = Modifier
+                                .height(6.dp)
+                                .width(width)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                )
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+                Text(song.title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artistName, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Spacer(Modifier.height(20.dp))
+                Slider(
+                    value = if (state.durationMs > 0) state.positionMs.toFloat() / state.durationMs else 0f,
+                    onValueChange = { frac ->
+                        if (state.durationMs > 0) onSeek((frac * state.durationMs).toLong())
+                    },
+                    modifier = Modifier.fillMaxWidth(0.9f)
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(0.9f),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(formatDuration(state.positionMs), style = MaterialTheme.typography.labelMedium)
+                    Text(formatDuration(state.durationMs), style = MaterialTheme.typography.labelMedium)
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)
+                ) {
+                    IconButton(onClick = onToggleShuffle) {
+                        Icon(
+                            Icons.Rounded.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (state.isShuffleEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onPrevious) {
+                        Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", modifier = Modifier.size(36.dp))
+                    }
+                    FilledIconButton(
+                        onClick = onTogglePlay,
+                        modifier = Modifier.size(64.dp),
+                        shape = CircleShape
+                    ) {
+                        Icon(
+                            if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play/Pause",
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                    IconButton(onClick = onNext) {
+                        Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
+                    }
+                    IconButton(onClick = onCycleRepeat) {
+                        Icon(
+                            if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = "Repeat",
+                            tint = if (state.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (sleepRemainingMs != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Sleep timer: ${formatDuration(sleepRemainingMs)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                } else if (sleepEndOfTrack) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Sleep timer: End of Track",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
-                IconButton(onClick = onNext) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next", modifier = Modifier.size(36.dp))
-                }
-                IconButton(onClick = onCycleRepeat) {
-                    Icon(
-                        if (state.repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (state.repeatMode != RepeatMode.OFF) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
 
-            if (sleepRemainingMs != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Sleep timer: ${formatDuration(sleepRemainingMs)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else if (sleepEndOfTrack) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Sleep timer: End of Track",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Spacer(Modifier.weight(1f))
             }
-
-            Spacer(Modifier.weight(1f))
         }
-    }
-
-    if (showBoostDialog) {
-        VolumeBoostDialog(
-            currentPercent = state.volumeBoostPercent,
-            onPercentChange = onVolumeBoostChange,
-            onDismiss = { showBoostDialog = false }
-        )
     }
 }
 

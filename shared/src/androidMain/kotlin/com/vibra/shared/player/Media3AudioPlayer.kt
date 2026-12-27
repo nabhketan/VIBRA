@@ -53,6 +53,7 @@ class Media3AudioPlayer(context: Context) : AudioPlayer {
     private var equalizer: Equalizer? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var boostEnhancer: LoudnessEnhancer? = null
+    private var boostSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var crossfadeDurationMs: Int = 0
     private var gaplessEnabled: Boolean = true
     private var isCrossfading: Boolean = false
@@ -107,6 +108,10 @@ class Media3AudioPlayer(context: Context) : AudioPlayer {
                 _playbackState.update {
                     it.copy(isPlaying = false, isBuffering = false, error = error.message ?: "Playback error")
                 }
+            }
+
+            override fun onAudioSessionIdChanged(audioSessionId: Int) {
+                applyVolumeBoostToSession(audioSessionId, _playbackState.value.volumeBoostPercent)
             }
         })
         audioManager?.registerAudioDeviceCallback(headphoneCallback, null)
@@ -253,16 +258,22 @@ class Media3AudioPlayer(context: Context) : AudioPlayer {
         val clamped = percent.coerceIn(100, 600)
         _playbackState.update { it.copy(volumeBoostPercent = clamped) }
         scope.launch {
-            runCatching {
-                val sessionId = exoPlayer.audioSessionId
-                if (sessionId != C.AUDIO_SESSION_ID_UNSET) {
-                    if (boostEnhancer == null) {
-                        boostEnhancer = LoudnessEnhancer(sessionId)
-                    }
-                    val gainMb = if (clamped <= 100) 0 else ((clamped - 100) * 3.1f).toInt()
-                    boostEnhancer?.setTargetGain(gainMb)
-                    boostEnhancer?.enabled = clamped > 100
+            applyVolumeBoostToSession(exoPlayer.audioSessionId, clamped)
+        }
+    }
+
+    private fun applyVolumeBoostToSession(sessionId: Int, percent: Int) {
+        val clamped = percent.coerceIn(100, 600)
+        runCatching {
+            if (sessionId != C.AUDIO_SESSION_ID_UNSET) {
+                if (boostEnhancer == null || boostSessionId != sessionId) {
+                    runCatching { boostEnhancer?.release() }
+                    boostEnhancer = LoudnessEnhancer(sessionId)
+                    boostSessionId = sessionId
                 }
+                val gainMb = if (clamped <= 100) 0 else ((clamped - 100) * 3.1f).toInt()
+                boostEnhancer?.setTargetGain(gainMb)
+                boostEnhancer?.enabled = clamped > 100
             }
         }
     }

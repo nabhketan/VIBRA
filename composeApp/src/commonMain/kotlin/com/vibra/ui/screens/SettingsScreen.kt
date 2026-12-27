@@ -43,10 +43,14 @@ fun SettingsScreen(
     crossfadeMs: Int,
     gaplessEnabled: Boolean,
     normalizationEnabled: Boolean,
+    audioBoosterEnabled: Boolean,
+    audioBoosterPercent: Int,
     onApplyEqBands: (List<Float>) -> Unit,
     onCrossfadeChange: (Int) -> Unit,
     onGaplessChange: (Boolean) -> Unit,
     onNormalizationChange: (Boolean) -> Unit,
+    onAudioBoosterEnabledChange: (Boolean) -> Unit,
+    onAudioBoosterPercentChange: (Int) -> Unit,
     onRequestOverlayPermission: (() -> Unit)? = null,
     themeRepository: ThemeRepository,
     widgetController: WidgetController,
@@ -80,6 +84,12 @@ fun SettingsScreen(
                                 normalizationEnabled = normalizationEnabled,
                                 onApplyEqBands = onApplyEqBands,
                                 onNormalizationChange = onNormalizationChange
+                            )
+                            AudioBoosterCard(
+                                enabled = audioBoosterEnabled,
+                                boostPercent = audioBoosterPercent,
+                                onEnabledChange = onAudioBoosterEnabledChange,
+                                onBoostPercentChange = onAudioBoosterPercentChange
                             )
                             NotificationsCard(notificationsEnabled) { notificationsEnabled = it }
                         }
@@ -116,6 +126,14 @@ fun SettingsScreen(
                         normalizationEnabled = normalizationEnabled,
                         onApplyEqBands = onApplyEqBands,
                         onNormalizationChange = onNormalizationChange
+                    )
+                }
+                item {
+                    AudioBoosterCard(
+                        enabled = audioBoosterEnabled,
+                        boostPercent = audioBoosterPercent,
+                        onEnabledChange = onAudioBoosterEnabledChange,
+                        onBoostPercentChange = onAudioBoosterPercentChange
                     )
                 }
                 item {
@@ -285,6 +303,106 @@ private fun AudioQualityEqCard(
                     checked = normalizationEnabled,
                     onCheckedChange = onNormalizationChange
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioBoosterCard(
+    enabled: Boolean,
+    boostPercent: Int,
+    onEnabledChange: (Boolean) -> Unit,
+    onBoostPercentChange: (Int) -> Unit
+) {
+    val activePercent = if (enabled) boostPercent else 100
+    val isHighBoost = activePercent > 150
+    val readoutColor = when {
+        isHighBoost -> Color(0xFFFF6352)
+        activePercent > 100 -> VibraColors.Accent
+        else -> VibraColors.TextSecondary
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Audio Booster", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ToggleRow(
+                    icon = Icons.Rounded.VolumeUp,
+                    title = "Enable Audio Booster",
+                    checked = enabled,
+                    onCheckedChange = onEnabledChange
+                )
+
+                HorizontalDivider(color = VibraColors.Border)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Amplification", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        Text(
+                            if (enabled) "Applied immediately to audio output" else "Booster disabled — normal 100% output",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VibraColors.TextSecondary
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "$activePercent%",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = readoutColor
+                        )
+                        TextButton(
+                            enabled = boostPercent != 100,
+                            onClick = { onBoostPercentChange(100) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text("Reset")
+                        }
+                    }
+                }
+
+                Slider(
+                    value = boostPercent.toFloat().coerceIn(100f, 600f),
+                    onValueChange = { onBoostPercentChange(it.toInt().coerceIn(100, 600)) },
+                    valueRange = 100f..600f,
+                    enabled = enabled
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("100% (Normal)", style = MaterialTheme.typography.labelSmall, color = VibraColors.TextSecondary)
+                    Text("350%", style = MaterialTheme.typography.labelSmall, color = VibraColors.TextSecondary)
+                    Text("600% (Max)", style = MaterialTheme.typography.labelSmall, color = VibraColors.TextSecondary)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isHighBoost) Color(0x33FF6352) else Color(0x22FFA73A))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = if (isHighBoost) Color(0xFFFF6352) else Color(0xFFFFA73A),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        "Warning: High amplification can cause distortion and may damage your hearing or speakers. Soft limiting is applied where supported; Android resets boost to 100% when headphones connect.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isHighBoost) Color(0xFFFFB4AB) else Color(0xFFFFE0B2)
+                    )
+                }
             }
         }
     }

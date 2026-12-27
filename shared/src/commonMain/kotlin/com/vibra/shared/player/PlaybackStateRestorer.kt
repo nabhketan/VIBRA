@@ -60,12 +60,11 @@ class PlaybackStateRestorer(
             ?.let { runCatching { RepeatMode.valueOf(it) }.getOrNull() } ?: RepeatMode.OFF
         val shuffle = themeRepository.getSetting("last_shuffle")?.toBooleanStrictOrNull() ?: false
         val volume = themeRepository.getSetting("last_volume")?.toFloatOrNull() ?: 1.0f
-        val speed = themeRepository.getSetting("last_speed")?.toFloatOrNull() ?: 1.0f
 
         audioPlayer.setRepeatMode(repeat)
         audioPlayer.setShuffleEnabled(shuffle)
         audioPlayer.setVolume(volume)
-        audioPlayer.setPlaybackSpeed(speed)
+        audioPlayer.setPlaybackSpeed(1.0f)
 
         val lastSongId = themeRepository.getSetting("last_song_id") ?: return
         val lastPos = themeRepository.getSetting("last_position_ms")?.toLongOrNull() ?: 0L

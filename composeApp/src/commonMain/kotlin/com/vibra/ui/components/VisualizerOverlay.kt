@@ -1,6 +1,7 @@
 package com.vibra.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -93,6 +94,51 @@ fun VisualizerOverlay(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun EmbeddedAudioVisualizer(
+    song: Song,
+    isPlaying: Boolean,
+    audioVisualizer: AudioVisualizer,
+    onRequestAudioPermission: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val frame by audioVisualizer.frame.collectAsState()
+    var animTime by remember(song.id) { mutableStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        if (audioVisualizer.requiresPermission) {
+            onRequestAudioPermission?.invoke()
+        }
+        audioVisualizer.setEnabled(true)
+    }
+
+    LaunchedEffect(isPlaying, song.id) {
+        var lastNanos = 0L
+        while (isPlaying) {
+            withFrameNanos { nanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    animTime += dt
+                }
+                lastNanos = nanos
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { audioVisualizer.setEnabled(false) }
+    }
+
+    Box(modifier = modifier.background(Color(0xFF070A12))) {
+        OfficialAudioVisualizerCanvas(
+            frame = frame,
+            animTime = animTime,
+            lowPower = false,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
