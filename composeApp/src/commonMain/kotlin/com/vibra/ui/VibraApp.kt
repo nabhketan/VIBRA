@@ -395,8 +395,12 @@ fun VibraApp(
                                             scope.launch { musicRepository.toggleFavorite(songId) }
                                         },
                                         onScanLibrary = {
-                                            onRequestPermissions?.invoke()
-                                            scope.launch { mediaScanner.scanDefaultLocations() }
+                                            if (scanProgress.isScanning) {
+                                                scope.launch { mediaScanner.cancelScan() }
+                                            } else {
+                                                onRequestPermissions?.invoke()
+                                                scope.launch { mediaScanner.scanDefaultLocations() }
+                                            }
                                         },
                                         onAddFolder = {
                                             scope.launch {
@@ -467,8 +471,29 @@ fun VibraApp(
                 }
             } else {
                 // Mobile adaptive layout
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
+                    topBar = {
+                        // Hamburger (three parallel lines) at top-left; nav options display under it
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                                Icon(Icons.Rounded.Menu, contentDescription = "Menu", tint = VibraColors.TextPrimary)
+                            }
+                            Text(
+                                text = currentDestination.label,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = VibraColors.TextPrimary
+                            )
+                        }
+                    },
                     bottomBar = {
                         Column {
                             if (playbackState.currentSong != null) {
@@ -479,27 +504,42 @@ fun VibraApp(
                                     onClick = { showNowPlaying = true }
                                 )
                             }
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        }
+                    }
+                ) { innerPadding ->
+                    ModalNavigationDrawer(
+                        drawerState = drawerState,
+                        drawerContent = {
+                            ModalDrawerSheet {
+                                Spacer(Modifier.height(12.dp))
+                                Text(
+                                    "VIBRA",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = VibraColors.TextPrimary,
+                                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                                )
+                                HorizontalDivider(color = VibraColors.Border)
                                 VibraDestination.entries.forEach { dest ->
-                                    NavigationBarItem(
+                                    NavigationDrawerItem(
+                                        icon = { Icon(dest.icon, contentDescription = null) },
+                                        label = { Text(dest.label) },
                                         selected = currentDestination == dest,
                                         onClick = {
                                             showLyrics = false
                                             showVisualizer = false
                                             currentDestination = dest
-                                        },
-                                        icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                        label = { Text(dest.label, maxLines = 1) }
+                                            scope.launch { drawerState.close() }
+                                        }
                                     )
                                 }
                             }
                         }
-                    }
-                ) { innerPadding ->
-                    Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
-                        if (!isOnline) {
-                            OfflineBanner(onRetry = { platformActions.refreshNetworkStatus() })
-                        }
+                    ) {
+                        Column(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+                            if (!isOnline) {
+                                OfflineBanner(onRetry = { platformActions.refreshNetworkStatus() })
+                            }
                         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                             MainContent(
                                 destination = currentDestination,
@@ -596,8 +636,12 @@ fun VibraApp(
                                     scope.launch { musicRepository.toggleFavorite(songId) }
                                 },
                                 onScanLibrary = {
-                                    onRequestPermissions?.invoke()
-                                    scope.launch { mediaScanner.scanDefaultLocations() }
+                                    if (scanProgress.isScanning) {
+                                        scope.launch { mediaScanner.cancelScan() }
+                                    } else {
+                                        onRequestPermissions?.invoke()
+                                        scope.launch { mediaScanner.scanDefaultLocations() }
+                                    }
                                 },
                                 onAddFolder = {
                                     scope.launch {
@@ -630,6 +674,7 @@ fun VibraApp(
                                     onClose = { showVisualizer = false }
                                 )
                             }
+                        }
                         }
                     }
                 }

@@ -122,8 +122,8 @@ fun LibraryScreen(
         ?: remember { mutableStateOf(SelectionState()) })
     val isBulkExecuting by (bulkActionManager?.isExecuting?.collectAsState()
         ?: remember { mutableStateOf(false) })
-
     var selectedCategory by remember { mutableStateOf(LibraryCategory.ALL_SONGS) }
+    var searchQuery by remember { mutableStateOf("") }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
     var sortAlphabetical by remember { mutableStateOf(false) }
 
@@ -136,8 +136,8 @@ fun LibraryScreen(
     val sortedAllSongs = remember(allSongs, sortAlphabetical) {
         if (sortAlphabetical) allSongs.sortedBy { it.title.lowercase() } else allSongs
     }
-    val visibleSongs: List<Song> = remember(selectedCategory, selectedGroupKey, sortedAllSongs, recentSongs, recentlyAdded, mostPlayed, favorites) {
-        when (selectedCategory) {
+    val visibleSongs: List<Song> = remember(selectedCategory, selectedGroupKey, sortedAllSongs, recentSongs, recentlyAdded, mostPlayed, favorites, searchQuery) {
+        val base = when (selectedCategory) {
             LibraryCategory.ALL_SONGS -> sortedAllSongs
             LibraryCategory.FAVORITES -> favorites
             LibraryCategory.RECENTLY_ADDED -> recentlyAdded
@@ -152,6 +152,11 @@ fun LibraryScreen(
                     (if (sep > 0) path.substring(0, sep) else "Root") == selectedGroupKey
                 }
             } else emptyList()
+        }
+        if (searchQuery.isBlank()) base else base.filter { song ->
+            song.title.contains(searchQuery, ignoreCase = true) ||
+            song.artistName.contains(searchQuery, ignoreCase = true) ||
+            song.albumTitle.contains(searchQuery, ignoreCase = true)
         }
     }
 
@@ -236,7 +241,7 @@ fun LibraryScreen(
                     onClose = { selectionManager.exitSelectionMode() }
                 )
             } else {
-            // Row 1: Library title on left, Bell + Avatar on right
+            // Row 1: Library title on left
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -260,17 +265,15 @@ fun LibraryScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onScanLibrary, modifier = Modifier.size(40.dp).clip(CircleShape).background(VibraColors.Card)) {
-                        Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = VibraColors.TextSecondary)
-                    }
-                    Image(
-                        painter = painterResource(Res.drawable.vibra_logo),
-                        contentDescription = "Profile",
-                        modifier = Modifier.size(40.dp).clip(CircleShape)
-                    )
-                }
             }
+
+            Spacer(Modifier.height(8.dp))
+
+            // Search bar (replaces removed vibra logo / notification logo)
+            SearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it }
+            )
 
             Spacer(Modifier.height(8.dp))
 
@@ -304,7 +307,7 @@ fun LibraryScreen(
 
                 TooltipBox(
                     positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                    tooltip = { PlainTooltip { Text(if (scanProgress.isScanning) "Scanning…" else "Rescan Library") } },
+                    tooltip = { PlainTooltip { Text(if (scanProgress.isScanning) "Stop Scanning" else "Rescan Library") } },
                     state = rememberTooltipState()
                 ) {
                     IconButton(
@@ -315,8 +318,8 @@ fun LibraryScreen(
                             .background(VibraColors.Accent)
                     ) {
                         Icon(
-                            Icons.Rounded.Refresh,
-                            contentDescription = "Rescan Library",
+                            if (scanProgress.isScanning) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                            contentDescription = if (scanProgress.isScanning) "Stop Scanning" else "Rescan Library",
                             tint = Color.White,
                             modifier = Modifier
                                 .size(20.dp)

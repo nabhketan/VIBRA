@@ -14,6 +14,7 @@ interface DeviceMediaScanner {
     val scanProgress: Flow<ScanProgress>
     suspend fun scanDefaultLocations(): List<Song>
     suspend fun scanFolder(folderPath: String): List<Song>
+    suspend fun cancelScan()
     suspend fun addWatchedFolder(folderPath: String)
     suspend fun getWatchedFolders(): List<String>
     suspend fun removeWatchedFolder(folderPath: String)

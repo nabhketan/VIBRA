@@ -27,10 +27,18 @@ class WindowsMediaScanner(
     private val _scanProgress = MutableStateFlow(ScanProgress())
     override val scanProgress: Flow<ScanProgress> = _scanProgress.asStateFlow()
 
+    @Volatile
+    private var scanCancelled = false
+
     private val supportedExtensions = setOf("mp3", "wav", "flac", "aac", "m4a", "ogg", "opus")
 
     init {
         Logger.getLogger("org.jaudiotagger").level = Level.OFF
+    }
+
+    override suspend fun cancelScan() {
+        scanCancelled = true
+        _scanProgress.value = _scanProgress.value.copy(isScanning = false, error = null)
     }
 
     override suspend fun scanDefaultLocations(): List<Song> {
@@ -44,6 +52,7 @@ class WindowsMediaScanner(
         }
         val allSongs = mutableListOf<Song>()
         for (folder in folders) {
+            if (scanCancelled) break
             allSongs += scanFolder(folder)
         }
         return allSongs
@@ -56,6 +65,7 @@ class WindowsMediaScanner(
             return@withContext emptyList()
         }
 
+        scanCancelled = false
         _scanProgress.value = ScanProgress(isScanning = true, scannedCount = 0)
         val discovered = mutableListOf<Song>()
         val now = Clock.System.now().toEpochMilliseconds()
@@ -64,6 +74,7 @@ class WindowsMediaScanner(
             .onEnter { dir -> !dir.name.startsWith(".") && dir.canRead() }
             .filter { it.isFile && it.extension.lowercase() in supportedExtensions }
             .forEach { file ->
+                if (scanCancelled) return@forEach
                 val song = extractMetadata(file, now)
                 if (song != null) {
                     discovered.add(song)
@@ -75,7 +86,7 @@ class WindowsMediaScanner(
                 }
             }
 
-        if (discovered.isNotEmpty()) {
+        if (discovered.isNotEmpty() && !scanCancelled) {
             musicRepository.upsertSongs(discovered)
         }
         _scanProgress.value = ScanProgress(isScanning = false, scannedCount = discovered.size)

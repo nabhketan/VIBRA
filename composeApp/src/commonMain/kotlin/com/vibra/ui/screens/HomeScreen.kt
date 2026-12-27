@@ -1,6 +1,5 @@
 package com.vibra.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,9 +37,6 @@ import com.vibra.ui.components.GlassCard
 import com.vibra.ui.components.SectionHeader
 import com.vibra.ui.components.SongMoreMenuButton
 import com.vibra.ui.components.VibraColors
-import org.jetbrains.compose.resources.painterResource
-import vibra.composeapp.generated.resources.Res
-import vibra.composeapp.generated.resources.vibra_logo
 
 @Composable
 fun HomeScreen(
@@ -65,6 +60,7 @@ fun HomeScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     var showHeroBanner by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val albumsGrouped = remember(allSongs) { allSongs.groupBy { it.albumTitle }.entries.toList() }
     val artistsGrouped = remember(allSongs) { allSongs.groupBy { it.artistName }.entries.toList() }
@@ -73,27 +69,20 @@ fun HomeScreen(
         val isWide = maxWidth >= 860.dp
 
         Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 18.dp)) {
-            // Top Bar: Bell and avatar aligned right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconButton(onClick = onScanLibrary, modifier = Modifier.size(38.dp).clip(CircleShape).background(VibraColors.Card)) {
-                        Icon(Icons.Outlined.Notifications, contentDescription = "Scan", tint = VibraColors.TextSecondary)
-                    }
-                    Image(
-                        painter = painterResource(Res.drawable.vibra_logo),
-                        contentDescription = "Profile",
-                        modifier = Modifier.size(38.dp).clip(CircleShape)
-                    )
-                }
-            }
-
+            // Top Bar: search bar (replaces removed vibra logo / notification logo)
+            SearchBar(
+                query = searchQuery,
+                onQueryChange = { searchQuery = it }
+            )
             Spacer(Modifier.height(18.dp))
-
             if (isWide) {
+                val filteredSongs = remember(searchQuery, allSongs) {
+                    allSongs.filter { song ->
+                        song.title.contains(searchQuery, ignoreCase = true) ||
+                        song.artistName.contains(searchQuery, ignoreCase = true) ||
+                        song.albumTitle.contains(searchQuery, ignoreCase = true)
+                    }
+                }
                 Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                     // Left Main Column: Today's Fresh Beats + Recently Played + Curated Mixes
                     LazyColumn(
@@ -120,11 +109,11 @@ fun HomeScreen(
                             }
                         }
 
-                        if (recentSongs.isNotEmpty() || albumsGrouped.isNotEmpty()) {
+                        if (recentSongs.isNotEmpty() || filteredSongs.isNotEmpty()) {
                             item {
                                 SectionHeader(title = "Recently Played", onActionClick = onOpenLibrary)
                                 Spacer(Modifier.height(10.dp))
-                                val displayList = recentSongs.ifEmpty { allSongs.take(8) }
+                                val displayList = recentSongs.ifEmpty { filteredSongs.take(8) }
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     itemsIndexed(displayList.take(8)) { idx, song ->
                                         Column(
@@ -145,28 +134,38 @@ fun HomeScreen(
                                 SectionHeader(title = "Curated Mixes", onActionClick = onOpenLibrary)
                                 Spacer(Modifier.height(10.dp))
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                    itemsIndexed(albumsGrouped.take(8)) { _, (album, tracks) ->
+                                    itemsIndexed(filteredSongs.take(8)) { _, album ->
+                                        val albumTracks = filteredSongs.filter { it.albumTitle == album.albumTitle }
                                         Column(
                                             modifier = Modifier.width(136.dp).clickable {
-                                                if (tracks.isNotEmpty()) onPlaySong(tracks.first(), tracks, 0)
+                                                if (albumTracks.isNotEmpty()) onPlaySong(albumTracks.first(), albumTracks, 0)
                                             }
                                         ) {
-                                            DefaultVibraArtwork(tracks.firstOrNull()?.artworkUri, album, 136.dp, 10.dp)
+                                            DefaultVibraArtwork(albumTracks.firstOrNull()?.artworkUri, album.albumTitle, 136.dp, 10.dp)
                                             Spacer(Modifier.height(8.dp))
-                                            Text(album, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = VibraColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${tracks.size} Songs", style = MaterialTheme.typography.labelMedium, color = VibraColors.TextSecondary, maxLines = 1)
+                                            Text(album.albumTitle, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = VibraColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${albumTracks.size} Songs", style = MaterialTheme.typography.labelMedium, color = VibraColors.TextSecondary, maxLines = 1)
                                         }
                                     }
                                 }
                             }
                         }
 
-                        if (allSongs.isEmpty()) {
+                        if (allSongs.isEmpty() && filteredSongs.isEmpty()) {
                             item {
                                 GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onScanLibrary) {
                                     Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         Icon(Icons.Rounded.Refresh, contentDescription = null, tint = VibraColors.Accent)
                                         Text("No tracks scanned yet. Click here to scan your Music folders.", color = VibraColors.TextSecondary)
+                                    }
+                                }
+                            }
+                        } else if (filteredSongs.isEmpty()) {
+                            item {
+                                GlassCard(modifier = Modifier.fillMaxWidth(), onClick = onScanLibrary) {
+                                    Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Icon(Icons.Rounded.Search, contentDescription = null, tint = VibraColors.Accent)
+                                        Text("No tracks match \"${searchQuery}\". Try adjusting your search.", color = VibraColors.TextSecondary)
                                     }
                                 }
                             }
@@ -234,7 +233,7 @@ fun HomeScreen(
                                                 DefaultVibraArtwork(song.artworkUri, song.title, 46.dp, 8.dp)
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(song.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text(song.artistName, style = MaterialTheme.typography.labelMedium, color = VibraColors.TextSecondary, maxLines = 1)
+                                                    Text(song.artistName, style = MaterialTheme.typography.labelMedium, color = VibraColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                             }
                                         }
@@ -279,6 +278,13 @@ fun HomeScreen(
                 }
             } else {
                 // Phone layout: stacked column
+                val filteredSongs = remember(searchQuery, allSongs) {
+                    allSongs.filter { song ->
+                        song.title.contains(searchQuery, ignoreCase = true) ||
+                        song.artistName.contains(searchQuery, ignoreCase = true) ||
+                        song.albumTitle.contains(searchQuery, ignoreCase = true)
+                    }
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     if (showHeroBanner) {
                         item {
@@ -447,4 +453,50 @@ fun ArtworkBox(
         size = size,
         cornerRadius = cornerRadius
     )
+}
+
+@Composable
+fun SearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onVoiceSearch: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(VibraColors.Card)
+            .border(1.5.dp, VibraColors.GlowGradient, RoundedCornerShape(999.dp))
+            .padding(horizontal = 18.dp, vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = VibraColors.TextSecondary)
+            Spacer(Modifier.width(12.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text("Search songs, artists, albums…", color = VibraColors.TextSecondary)
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(color = VibraColors.TextPrimary, fontSize = 15.sp),
+                    cursorBrush = SolidColor(VibraColors.Accent),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = VibraColors.TextSecondary)
+                }
+            }
+            if (onVoiceSearch != null) {
+                IconButton(onClick = onVoiceSearch, modifier = Modifier.size(36.dp)) {
+                    Icon(Icons.Rounded.Mic, contentDescription = "Voice Search", tint = VibraColors.Accent)
+                }
+            }
+        }
+    }
 }

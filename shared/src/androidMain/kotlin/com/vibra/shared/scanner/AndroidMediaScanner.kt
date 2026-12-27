@@ -30,9 +30,18 @@ class AndroidMediaScanner(
     private val _scanProgress = MutableStateFlow(ScanProgress())
     override val scanProgress: Flow<ScanProgress> = _scanProgress.asStateFlow()
 
+    @Volatile
+    private var scanCancelled = false
+
     private val audioExtensions = setOf("mp3", "wav", "flac", "aac", "m4a", "ogg", "opus")
 
+    override suspend fun cancelScan() {
+        scanCancelled = true
+        _scanProgress.value = _scanProgress.value.copy(isScanning = false, error = null)
+    }
+
     override suspend fun scanDefaultLocations(): List<Song> = withContext(Dispatchers.IO) {
+        scanCancelled = false
         _scanProgress.value = ScanProgress(isScanning = true, scannedCount = 0)
         val discovered = mutableListOf<Song>()
         val now = Clock.System.now().toEpochMilliseconds()
@@ -87,6 +96,7 @@ class AndroidMediaScanner(
                 } else -1
 
                 while (cursor.moveToNext()) {
+                    if (scanCancelled) break
                     val id = cursor.getLong(idCol)
                     val title = cursor.getString(titleCol) ?: "Unknown Title"
                     val artist = cursor.getString(artistCol)?.takeIf { it != "<unknown>" } ?: "Unknown Artist"
@@ -158,6 +168,7 @@ class AndroidMediaScanner(
         }
 
         for (folderUri in getWatchedFolders()) {
+            if (scanCancelled) break
             discovered += scanSafTree(Uri.parse(folderUri), now)
         }
 
@@ -172,6 +183,7 @@ class AndroidMediaScanner(
         if (!folderPath.startsWith("content://")) {
             return@withContext scanDefaultLocations()
         }
+        scanCancelled = false
         _scanProgress.value = ScanProgress(isScanning = true, scannedCount = 0)
         val now = Clock.System.now().toEpochMilliseconds()
         val songs = scanSafTree(Uri.parse(folderPath), now)
@@ -189,6 +201,7 @@ class AndroidMediaScanner(
         queue.add(rootDocId)
 
         while (queue.isNotEmpty()) {
+            if (scanCancelled) break
             val docId = queue.removeFirst()
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
             runCatching {

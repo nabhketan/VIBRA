@@ -18,9 +18,9 @@
   - Missing Bitrate: `0 / 47`
 
 ## 2. Pipeline Execution & Caching Verification
-- **Stage 1 (Metadata Analysis):** `47` completed in `964 ms`
-- **Stage 2 (Real Audio DSP Extraction — pass 1):** `47` succeeded, `0` failed in `12061 ms`
-- **Stage 2 (Incremental Cache Verification — pass 2):** `47` unchanged tracks skipped, `0` re-analyzed in `208 ms`
+- **Stage 1 (Metadata Analysis):** `47` completed in `1048 ms`
+- **Stage 2 (Real Audio DSP Extraction — pass 1):** `47` succeeded, `0` failed in `9029 ms`
+- **Stage 2 (Incremental Cache Verification — pass 2):** `47` unchanged tracks skipped, `0` re-analyzed in `109 ms`
 - **Stage 3 (Hybrid Mood & Genre Classification):** `47` classified
 - **Persisted DB checks:** Reopened SQLite DB from disk — `47` feature rows, `47` classification rows, `3` generated playlists persisted
 - **Registered analyzers:** vibra-classifier-hybrid-v1 (vibra-classifier-hybrid-1.0.0), vibra-dsp-v1 (vibra-dsp-1.0.0), vibra-metadata-v1 (1.0.0)
