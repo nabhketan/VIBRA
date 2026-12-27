@@ -1,0 +1,19 @@
+# VIBRA AI Music Intelligence Engine — Development Roadmap
+
+Strict sequential execution: each stage must compile on Android & Windows, pass its tests, update docs, and be committed before the next stage begins.
+
+| Step | Stage | Status | Files Created / Modified | Dependencies Added | Tests Performed & Results | Known Limitations / Pending Work |
+|---|---|---|---|---|---|---|
+| 1–2 | **Audit** | ✅ Complete | `docs/AI_IMPLEMENTATION_AUDIT.md` | None | Read-only inspection of all `:shared`, `:composeApp`, Gradle, cache files | No ADB device connected for live Android testing |
+| 3 | **Architecture & Docs** | ✅ Complete | `docs/AI_ARCHITECTURE.md`, `docs/AI_DEVELOPMENT_ROADMAP.md`, `docs/AI_MODEL_DOCUMENTATION.md`, `docs/AI_TESTING_REPORT.md` | None | Reviewed against prompt Parts 1–17 | Updated at each subsequent stage |
+| 4–5 | **DB Migrations + Stage 1: Metadata Analysis** | ✅ Complete | `VibraDatabase.sq`, `1.sqm`, `DatabaseDriverFactory.{android,jvm}.kt`, `DomainModels.kt`, `MusicRepositoryImpl.kt`, `AndroidMediaScanner.kt`, `WindowsMediaScanner.kt`, `shared/ai/models/AiModels.kt`, `shared/ai/analysis/{Sha256,FileFingerprint,MetadataNormalizer,DuplicateDetector,AiAnalysisInterfaces,MetadataAnalysisEngine}.kt`, `shared/ai/classification/AiClassificationInterfaces.kt`, `shared/ai/recommendation/AiRecommendationInterfaces.kt`, `shared/ai/playlist/SmartPlaylistGenerator.kt`, `shared/ai/shuffle/SmartShuffleEngine.kt`, `shared/ai/autodj/AutoDJEngine.kt`, `shared/ai/natural_language/NaturalLanguageQueryParser.kt`, `shared/ai/repository/AiMetadataRepository.kt`, `AndroidMetadataReader.kt`, `WindowsMetadataReader.kt`, `KoinModules.kt`, `PlatformModule.{android,jvm}.kt`, `MetadataNormalizerAndFingerprintTest.kt`, `Stage1MetadataIntegrationTest.kt` | None | `jvmTest`: 13/13 passed; `testDebugUnitTest`: 9/9 passed; `compileKotlinDesktop`: PASSED; `assembleDebug`: PASSED | Android on-device MediaStore/SAF scan & DB migration not run on physical hardware (no ADB device connected) |
+| 6 | **Stage 2: Audio Feature Extraction** | ⏳ Pending | `DspMath`, `AudioFeatureExtractorImpl`, `AndroidAudioDecoder`, `WindowsAudioDecoder`, Stage 2 tests | None (pure KMP + OS codecs + existing VLCJ) | — | Requires multi-format fixture verification |
+| 7 | **Stage 3: Mood & Genre Classification** | ⏳ Pending | `ai/classification/*`, Stage 3 tests | None (hybrid metadata + DSP; optional ML hook) | — | Mood estimates musical characteristics only |
+| 8 | **Stage 4: Content-Based Recommendations** | ⏳ Pending | `ai/recommendation/SimilarityEngine*`, `RecommendationEngine*`, Stage 4 tests | None | — | Needs Stage 2–3 vectors |
+| 9 | **Stage 5: Personalization Engine** | ⏳ Pending | `UserPreferenceEngine*`, `ListeningSessionTracker` extension, Stage 5 tests | None | — | Needs clean non-`0L` playback history signals |
+| 10 | **Stage 6: AI Playlist Generator** | ⏳ Pending | `ai/playlist/SmartPlaylistGenerator*`, Stage 6 tests | None | — | 10 predefined modes + custom criteria |
+| 11 | **Stage 7: Smart Shuffle** | ⏳ Pending | `ai/shuffle/SmartShuffleEngine*`, Stage 7 tests | None | — | 4 shuffle modes + seeded unit tests |
+| 12 | **Stage 8: Auto DJ** | ⏳ Pending | `ai/autodj/AutoDJEngine*`, Stage 8 tests | None | — | Non-destructive upcoming queue proposals |
+| 13 | **Stage 9: Natural-Language AI Playlists** | ⏳ Pending | `ai/natural_language/*`, Stage 9 tests | None (local fallback; optional LLM opt-in via existing Ktor) | — | No hardcoded API keys; offline fallback mandatory |
+| 14 | **UI: VIBRA Intelligence Section** | ⏳ Pending | `VibraDestination.kt`, `IntelligenceScreen.kt`, `VibraApp.kt`, Settings AI controls | None | — | Dynamic theme compliant; every control functional |
+| 15 | **Full Android & Windows QA** | ⏳ Pending | `docs/AI_TESTING_REPORT.md` | None | — | Real-device Android checks require connected device |

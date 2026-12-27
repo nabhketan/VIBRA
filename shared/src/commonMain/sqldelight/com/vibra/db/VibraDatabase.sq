@@ -30,13 +30,27 @@ CREATE TABLE Song (
     mimeType TEXT,
     dateAdded INTEGER NOT NULL,
     playCount INTEGER NOT NULL DEFAULT 0,
-    lastPlayedAt INTEGER
+    lastPlayedAt INTEGER,
+    trackNumber INTEGER,
+    fileSizeBytes INTEGER,
+    bitrateKbps INTEGER,
+    audioFormat TEXT,
+    fileFingerprint TEXT,
+    lastModifiedMs INTEGER,
+    isAvailable INTEGER NOT NULL DEFAULT 1,
+    normalizedTitle TEXT,
+    normalizedArtist TEXT,
+    normalizedAlbum TEXT,
+    metadataQuality REAL NOT NULL DEFAULT 0.0
 );
 
 CREATE INDEX idx_song_normalized_path ON Song(normalizedPath);
 CREATE INDEX idx_song_date_added ON Song(dateAdded DESC);
 CREATE INDEX idx_song_play_count ON Song(playCount DESC);
 CREATE INDEX idx_song_last_played ON Song(lastPlayedAt DESC);
+CREATE INDEX idx_song_fingerprint ON Song(fileFingerprint);
+CREATE INDEX idx_song_norm_title_artist ON Song(normalizedTitle, normalizedArtist);
+CREATE INDEX idx_song_is_available ON Song(isAvailable);
 
 CREATE TABLE Playlist (
     id TEXT NOT NULL PRIMARY KEY,
@@ -115,6 +129,145 @@ CREATE TABLE UserSettings (
     value TEXT NOT NULL
 );
 
+-- AI Music Intelligence Engine tables (v2)
+CREATE TABLE TrackAudioFeatures (
+    songId TEXT NOT NULL PRIMARY KEY REFERENCES Song(id) ON DELETE CASCADE,
+    bpm REAL,
+    tempoConfidence REAL,
+    energy REAL,
+    loudnessDb REAL,
+    spectralCentroidHz REAL,
+    spectralRolloffHz REAL,
+    zeroCrossingRate REAL,
+    spectralBandwidthHz REAL,
+    rhythmStrength REAL,
+    chromaJson TEXT,
+    instrumentalness REAL,
+    danceability REAL,
+    acousticness REAL,
+    analyzedDurationMs INTEGER,
+    sampleRateHz INTEGER,
+    analysisVersion TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    errorMessage TEXT,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_audio_features_status ON TrackAudioFeatures(status);
+CREATE INDEX idx_audio_features_bpm ON TrackAudioFeatures(bpm);
+
+CREATE TABLE TrackClassification (
+    songId TEXT NOT NULL PRIMARY KEY REFERENCES Song(id) ON DELETE CASCADE,
+    primaryMood TEXT,
+    primaryGenre TEXT,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL DEFAULT 'METADATA',
+    isUserOverride INTEGER NOT NULL DEFAULT 0,
+    modelVersion TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE TrackMood (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    moodLabel TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL DEFAULT 'METADATA',
+    isUserOverride INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, moodLabel)
+);
+
+CREATE INDEX idx_track_mood_label ON TrackMood(moodLabel);
+
+CREATE TABLE TrackGenre (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    genreLabel TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL DEFAULT 'METADATA',
+    isUserOverride INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, genreLabel)
+);
+
+CREATE INDEX idx_track_genre_label ON TrackGenre(genreLabel);
+
+CREATE TABLE UserMusicPreferences (
+    prefKey TEXT NOT NULL PRIMARY KEY,
+    prefType TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 0.0,
+    sampleCount INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_user_prefs_type ON UserMusicPreferences(prefType);
+
+CREATE TABLE TrackFeedback (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    feedbackType TEXT NOT NULL,
+    signalStrength REAL NOT NULL DEFAULT 1.0,
+    context TEXT,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_track_feedback_song ON TrackFeedback(songId);
+CREATE INDEX idx_track_feedback_type ON TrackFeedback(feedbackType);
+CREATE INDEX idx_track_feedback_created ON TrackFeedback(createdAt DESC);
+
+CREATE TABLE RecommendationHistory (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    seedSongId TEXT REFERENCES Song(id) ON DELETE SET NULL,
+    score REAL NOT NULL,
+    reason TEXT NOT NULL,
+    outcome TEXT,
+    recommendedAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_rec_history_song ON RecommendationHistory(songId);
+CREATE INDEX idx_rec_history_time ON RecommendationHistory(recommendedAt DESC);
+
+CREATE TABLE PlaylistGenerationHistory (
+    id TEXT NOT NULL PRIMARY KEY,
+    playlistId TEXT REFERENCES Playlist(id) ON DELETE SET NULL,
+    prompt TEXT NOT NULL,
+    presetType TEXT,
+    criteriaJson TEXT NOT NULL,
+    requestedDurationMs INTEGER,
+    actualDurationMs INTEGER NOT NULL DEFAULT 0,
+    trackCount INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX idx_pl_gen_history_time ON PlaylistGenerationHistory(createdAt DESC);
+
+CREATE TABLE AIAnalysisStatus (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    fileFingerprint TEXT,
+    lastModifiedMs INTEGER,
+    analysisVersion TEXT NOT NULL,
+    retryCount INTEGER NOT NULL DEFAULT 0,
+    errorMessage TEXT,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, stage)
+);
+
+CREATE INDEX idx_ai_status_stage_status ON AIAnalysisStatus(stage, status);
+
+CREATE TABLE AIModelVersion (
+    id TEXT NOT NULL PRIMARY KEY,
+    component TEXT NOT NULL,
+    version TEXT NOT NULL,
+    source TEXT NOT NULL,
+    license TEXT NOT NULL,
+    inputFormat TEXT NOT NULL,
+    supportedPlatforms TEXT NOT NULL,
+    isEnabled INTEGER NOT NULL DEFAULT 1,
+    registeredAt INTEGER NOT NULL
+);
+
 -- Queries: Songs
 selectAllSongs:
 SELECT * FROM Song ORDER BY title COLLATE NOCASE ASC;
@@ -150,8 +303,42 @@ upsertSong:
 INSERT OR REPLACE INTO Song(
     id, title, artistId, artistName, albumId, albumTitle, durationMs, genre, year,
     filePath, normalizedPath, artworkUri, sourceType, streamUrl, mimeType,
-    dateAdded, playCount, lastPlayedAt
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    dateAdded, playCount, lastPlayedAt,
+    trackNumber, fileSizeBytes, bitrateKbps, audioFormat, fileFingerprint,
+    lastModifiedMs, isAvailable, normalizedTitle, normalizedArtist, normalizedAlbum,
+    metadataQuality
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateSongMetadataAnalysis:
+UPDATE Song SET
+    title = ?,
+    artistId = ?,
+    artistName = ?,
+    albumId = ?,
+    albumTitle = ?,
+    durationMs = ?,
+    genre = ?,
+    year = ?,
+    artworkUri = ?,
+    mimeType = ?,
+    trackNumber = ?,
+    fileSizeBytes = ?,
+    bitrateKbps = ?,
+    audioFormat = ?,
+    fileFingerprint = ?,
+    lastModifiedMs = ?,
+    isAvailable = ?,
+    normalizedTitle = ?,
+    normalizedArtist = ?,
+    normalizedAlbum = ?,
+    metadataQuality = ?
+WHERE id = ?;
+
+updateSongAvailability:
+UPDATE Song SET isAvailable = ? WHERE id = ?;
+
+selectSongsByFingerprint:
+SELECT * FROM Song WHERE fileFingerprint = ? AND fileFingerprint IS NOT NULL;
 
 incrementPlayCount:
 UPDATE Song SET playCount = playCount + 1, lastPlayedAt = ? WHERE id = ?;
@@ -279,3 +466,34 @@ SELECT value FROM UserSettings WHERE key = ?;
 
 upsertSetting:
 INSERT OR REPLACE INTO UserSettings(key, value) VALUES (?, ?);
+
+-- Queries: AIAnalysisStatus
+selectAnalysisStatusByStage:
+SELECT * FROM AIAnalysisStatus WHERE stage = ? ORDER BY updatedAt DESC;
+
+selectAnalysisStatusForSongStage:
+SELECT * FROM AIAnalysisStatus WHERE songId = ? AND stage = ?;
+
+upsertAnalysisStatus:
+INSERT OR REPLACE INTO AIAnalysisStatus(
+    songId, stage, status, fileFingerprint, lastModifiedMs, analysisVersion,
+    retryCount, errorMessage, updatedAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+deleteAnalysisStatusForSong:
+DELETE FROM AIAnalysisStatus WHERE songId = ?;
+
+countAnalysisStatusByStage:
+SELECT status, COUNT(*) AS cnt FROM AIAnalysisStatus WHERE stage = ? GROUP BY status;
+
+-- Queries: AIModelVersion
+selectAllModelVersions:
+SELECT * FROM AIModelVersion ORDER BY registeredAt DESC;
+
+selectModelVersionById:
+SELECT * FROM AIModelVersion WHERE id = ?;
+
+upsertModelVersion:
+INSERT OR REPLACE INTO AIModelVersion(
+    id, component, version, source, license, inputFormat, supportedPlatforms, isEnabled, registeredAt
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);

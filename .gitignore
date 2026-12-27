@@ -11,3 +11,4 @@ captures/
 .cxx/
 *.db
 .kotlin/
+test_songs/

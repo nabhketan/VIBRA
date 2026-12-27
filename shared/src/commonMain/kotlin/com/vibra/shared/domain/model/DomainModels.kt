@@ -29,7 +29,18 @@ data class Song(
     val dateAdded: Long,
     val playCount: Long = 0,
     val lastPlayedAt: Long? = null,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val trackNumber: Int? = null,
+    val fileSizeBytes: Long? = null,
+    val bitrateKbps: Int? = null,
+    val audioFormat: String? = null,
+    val fileFingerprint: String? = null,
+    val lastModifiedMs: Long? = null,
+    val isAvailable: Boolean = true,
+    val normalizedTitle: String? = null,
+    val normalizedArtist: String? = null,
+    val normalizedAlbum: String? = null,
+    val metadataQuality: Float = 0f
 )
 
 @Serializable

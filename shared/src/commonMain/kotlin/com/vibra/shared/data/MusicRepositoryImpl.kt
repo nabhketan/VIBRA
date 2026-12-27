@@ -3,6 +3,7 @@ package com.vibra.shared.data
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import com.vibra.db.VibraDatabase
+import com.vibra.shared.ai.analysis.MetadataNormalizer
 import com.vibra.shared.domain.interfaces.MusicRepository
 import com.vibra.shared.domain.model.Album
 import com.vibra.shared.domain.model.Artist
@@ -49,7 +50,18 @@ class MusicRepositoryImpl(
             dateAdded = dateAdded,
             playCount = playCount,
             lastPlayedAt = lastPlayedAt,
-            isFavorite = id in favoriteIds
+            isFavorite = id in favoriteIds,
+            trackNumber = trackNumber?.toInt(),
+            fileSizeBytes = fileSizeBytes,
+            bitrateKbps = bitrateKbps?.toInt(),
+            audioFormat = audioFormat,
+            fileFingerprint = fileFingerprint,
+            lastModifiedMs = lastModifiedMs,
+            isAvailable = isAvailable != 0L,
+            normalizedTitle = normalizedTitle,
+            normalizedArtist = normalizedArtist,
+            normalizedAlbum = normalizedAlbum,
+            metadataQuality = metadataQuality.toFloat()
         )
     }
 
@@ -136,13 +148,18 @@ class MusicRepositoryImpl(
     override suspend fun upsertSongs(songs: List<Song>) = withContext(Dispatchers.Default) {
         db.transaction {
             for (song in songs) {
-                val existing = queries.selectSongByNormalizedPath(song.normalizedPath).executeAsOneOrNull()
+                val normalizedPath = MetadataNormalizer.normalizePath(song.normalizedPath)
+                val existing = queries.selectSongByNormalizedPath(normalizedPath).executeAsOneOrNull()
+                    ?: queries.selectSongByNormalizedPath(song.normalizedPath).executeAsOneOrNull()
                 val targetId = existing?.id ?: song.id
-                val artistId = song.artistId ?: "artist_${song.artistName.lowercase().hashCode()}"
-                val albumId = song.albumId ?: "album_${song.albumTitle.lowercase().hashCode()}_${artistId}"
+                val normTitle = song.normalizedTitle ?: MetadataNormalizer.normalizeKey(song.title)
+                val normArtist = song.normalizedArtist ?: MetadataNormalizer.normalizeKey(song.artistName)
+                val normAlbum = song.normalizedAlbum ?: MetadataNormalizer.normalizeKey(song.albumTitle)
+                val artistId = song.artistId ?: existing?.artistId ?: MetadataNormalizer.stableEntityId("artist", normArtist)
+                val albumId = song.albumId ?: existing?.albumId ?: MetadataNormalizer.stableEntityId("album", "${normAlbum}_$artistId")
 
-                queries.upsertArtist(artistId, song.artistName, song.artworkUri)
-                queries.upsertAlbum(albumId, song.albumTitle, artistId, song.year?.toLong(), song.artworkUri)
+                queries.upsertArtist(artistId, song.artistName, song.artworkUri ?: existing?.artworkUri)
+                queries.upsertAlbum(albumId, song.albumTitle, artistId, song.year?.toLong() ?: existing?.year, song.artworkUri ?: existing?.artworkUri)
 
                 queries.upsertSong(
                     id = targetId,
@@ -151,18 +168,29 @@ class MusicRepositoryImpl(
                     artistName = song.artistName,
                     albumId = albumId,
                     albumTitle = song.albumTitle,
-                    durationMs = song.durationMs,
-                    genre = song.genre,
-                    year = song.year?.toLong(),
+                    durationMs = if (song.durationMs > 0L) song.durationMs else (existing?.durationMs ?: 0L),
+                    genre = song.genre ?: existing?.genre,
+                    year = song.year?.toLong() ?: existing?.year,
                     filePath = song.filePath,
-                    normalizedPath = song.normalizedPath,
-                    artworkUri = song.artworkUri,
+                    normalizedPath = existing?.normalizedPath ?: normalizedPath,
+                    artworkUri = song.artworkUri ?: existing?.artworkUri,
                     sourceType = song.sourceType.name,
-                    streamUrl = song.streamUrl,
-                    mimeType = song.mimeType,
+                    streamUrl = song.streamUrl ?: existing?.streamUrl,
+                    mimeType = song.mimeType ?: existing?.mimeType,
                     dateAdded = existing?.dateAdded ?: song.dateAdded,
                     playCount = existing?.playCount ?: song.playCount,
-                    lastPlayedAt = existing?.lastPlayedAt ?: song.lastPlayedAt
+                    lastPlayedAt = existing?.lastPlayedAt ?: song.lastPlayedAt,
+                    trackNumber = song.trackNumber?.toLong() ?: existing?.trackNumber,
+                    fileSizeBytes = song.fileSizeBytes ?: existing?.fileSizeBytes,
+                    bitrateKbps = song.bitrateKbps?.toLong() ?: existing?.bitrateKbps,
+                    audioFormat = song.audioFormat ?: existing?.audioFormat,
+                    fileFingerprint = song.fileFingerprint ?: existing?.fileFingerprint,
+                    lastModifiedMs = song.lastModifiedMs ?: existing?.lastModifiedMs,
+                    isAvailable = if (song.isAvailable) 1L else 0L,
+                    normalizedTitle = existing?.normalizedTitle ?: normTitle,
+                    normalizedArtist = existing?.normalizedArtist ?: normArtist,
+                    normalizedAlbum = existing?.normalizedAlbum ?: normAlbum,
+                    metadataQuality = if (song.metadataQuality > 0f) song.metadataQuality.toDouble() else (existing?.metadataQuality ?: 0.0)
                 )
             }
         }

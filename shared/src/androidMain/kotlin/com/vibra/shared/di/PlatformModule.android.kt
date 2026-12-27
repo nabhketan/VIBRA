@@ -1,5 +1,7 @@
 package com.vibra.shared.di
 
+import com.vibra.shared.ai.AndroidMetadataReader
+import com.vibra.shared.ai.analysis.PlatformMetadataReader
 import com.vibra.shared.data.DatabaseDriverFactory
 import com.vibra.shared.domain.interfaces.AudioPlayer
 import com.vibra.shared.domain.interfaces.DeviceMediaScanner
@@ -24,4 +26,5 @@ actual fun platformModule(): Module = module {
     single<AudioVisualizer> { AndroidAudioVisualizer(androidContext(), get()) }
     single { ArtworkPaletteExtractor(androidContext()) }
     single { PlatformActions(androidContext()) }
+    single<PlatformMetadataReader> { AndroidMetadataReader(androidContext()) }
 }

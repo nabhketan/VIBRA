@@ -1,5 +1,8 @@
 package com.vibra.shared.di
 
+import com.vibra.shared.ai.analysis.MetadataAnalysisEngine
+import com.vibra.shared.ai.analysis.MusicAnalysisEngine
+import com.vibra.shared.ai.repository.AiMetadataRepository
 import com.vibra.shared.data.MusicRepositoryImpl
 import com.vibra.shared.data.PlaylistRepositoryImpl
 import com.vibra.shared.data.ThemeRepositoryImpl
@@ -38,4 +41,6 @@ val commonModule = module {
     single { PlaybackStateRestorer(get(), get(), get()) }
     single { StatisticsRepository(get(), get()) }
     single { ListeningSessionTracker(get(), get()) }
+    single { AiMetadataRepository(get()) }
+    single<MusicAnalysisEngine> { MetadataAnalysisEngine(get(), get(), get(), get()) }
 }

@@ -37,17 +37,24 @@ class AndroidMediaScanner(
         val discovered = mutableListOf<Song>()
         val now = Clock.System.now().toEpochMilliseconds()
 
-        val projection = arrayOf(
-            MediaStore.Audio.Media._ID,
-            MediaStore.Audio.Media.TITLE,
-            MediaStore.Audio.Media.ARTIST,
-            MediaStore.Audio.Media.ALBUM,
-            MediaStore.Audio.Media.ALBUM_ID,
-            MediaStore.Audio.Media.DURATION,
-            MediaStore.Audio.Media.DATA,
-            MediaStore.Audio.Media.YEAR,
-            MediaStore.Audio.Media.MIME_TYPE
-        )
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.TITLE)
+            add(MediaStore.Audio.Media.ARTIST)
+            add(MediaStore.Audio.Media.ALBUM)
+            add(MediaStore.Audio.Media.ALBUM_ID)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.DATA)
+            add(MediaStore.Audio.Media.YEAR)
+            add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.TRACK)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_MODIFIED)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                add(MediaStore.Audio.Media.BITRATE)
+                add(MediaStore.Audio.Media.GENRE)
+            }
+        }.toTypedArray()
 
         val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
@@ -69,6 +76,15 @@ class AndroidMediaScanner(
                 val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                 val yearCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.YEAR)
                 val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.Media.TRACK)
+                val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                val dateModCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                val bitrateCol = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+                } else -1
+                val genreCol = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
+                } else -1
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -80,6 +96,22 @@ class AndroidMediaScanner(
                     val filePath = cursor.getString(dataCol) ?: continue
                     val year = cursor.getInt(yearCol).takeIf { it > 0 }
                     val mimeType = cursor.getString(mimeCol)
+                    val trackNum = if (trackCol >= 0 && !cursor.isNull(trackCol)) {
+                        (cursor.getInt(trackCol) % 1000).takeIf { it > 0 }
+                    } else null
+                    val fileSize = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) {
+                        cursor.getLong(sizeCol).takeIf { it > 0L }
+                    } else null
+                    val lastMod = if (dateModCol >= 0 && !cursor.isNull(dateModCol)) {
+                        cursor.getLong(dateModCol).takeIf { it > 0L }?.let { it * 1000L }
+                    } else null
+                    val bitrateKbps = if (bitrateCol >= 0 && !cursor.isNull(bitrateCol)) {
+                        (cursor.getInt(bitrateCol) / 1000).takeIf { it > 0 }
+                    } else null
+                    val genre = if (genreCol >= 0 && !cursor.isNull(genreCol)) {
+                        com.vibra.shared.ai.analysis.MetadataNormalizer.cleanGenre(cursor.getString(genreCol))
+                    } else null
+                    val format = com.vibra.shared.ai.analysis.MetadataNormalizer.detectAudioFormat(null, filePath, mimeType)
 
                     val contentUri = ContentUris.withAppendedId(
                         MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
@@ -98,13 +130,20 @@ class AndroidMediaScanner(
                             artistName = artist,
                             albumTitle = album,
                             durationMs = duration,
+                            genre = genre,
                             year = year,
                             filePath = contentUri,
                             normalizedPath = filePath.lowercase(),
                             artworkUri = artworkUri,
                             sourceType = SourceType.LOCAL,
                             mimeType = mimeType,
-                            dateAdded = now
+                            dateAdded = now,
+                            trackNumber = trackNum,
+                            fileSizeBytes = fileSize,
+                            bitrateKbps = bitrateKbps,
+                            audioFormat = format,
+                            lastModifiedMs = lastMod,
+                            isAvailable = true
                         )
                     )
                     _scanProgress.value = ScanProgress(
@@ -206,6 +245,12 @@ class AndroidMediaScanner(
                 ?.toLongOrNull() ?: 0L
             val genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
             val year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)?.toIntOrNull()
+            val trackNumber = com.vibra.shared.ai.analysis.MetadataNormalizer.parseTrackNumber(
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)
+            )
+            val bitrateKbps = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
+                ?.toIntOrNull()?.takeIf { it > 0 }?.div(1000)
+            val audioFormat = com.vibra.shared.ai.analysis.MetadataNormalizer.detectAudioFormat(null, displayName, mimeType)
             val artBytes = retriever.embeddedPicture
             retriever.release()
 
@@ -232,7 +277,11 @@ class AndroidMediaScanner(
                 artworkUri = artworkUri,
                 sourceType = SourceType.LOCAL,
                 mimeType = mimeType,
-                dateAdded = timestamp
+                dateAdded = timestamp,
+                trackNumber = trackNumber,
+                bitrateKbps = bitrateKbps,
+                audioFormat = audioFormat,
+                isAvailable = true
             )
         }.getOrNull()
     }

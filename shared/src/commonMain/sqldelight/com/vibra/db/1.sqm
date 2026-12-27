@@ -1,0 +1,155 @@
+-- Migration 1 -> 2: Extended Song metadata + VIBRA AI Music Intelligence Engine tables
+
+ALTER TABLE Song ADD COLUMN trackNumber INTEGER;
+ALTER TABLE Song ADD COLUMN fileSizeBytes INTEGER;
+ALTER TABLE Song ADD COLUMN bitrateKbps INTEGER;
+ALTER TABLE Song ADD COLUMN audioFormat TEXT;
+ALTER TABLE Song ADD COLUMN fileFingerprint TEXT;
+ALTER TABLE Song ADD COLUMN lastModifiedMs INTEGER;
+ALTER TABLE Song ADD COLUMN isAvailable INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE Song ADD COLUMN normalizedTitle TEXT;
+ALTER TABLE Song ADD COLUMN normalizedArtist TEXT;
+ALTER TABLE Song ADD COLUMN normalizedAlbum TEXT;
+ALTER TABLE Song ADD COLUMN metadataQuality REAL NOT NULL DEFAULT 0.0;
+
+CREATE INDEX IF NOT EXISTS idx_song_fingerprint ON Song(fileFingerprint);
+CREATE INDEX IF NOT EXISTS idx_song_norm_title_artist ON Song(normalizedTitle, normalizedArtist);
+CREATE INDEX IF NOT EXISTS idx_song_is_available ON Song(isAvailable);
+
+CREATE TABLE IF NOT EXISTS TrackAudioFeatures (
+    songId TEXT NOT NULL PRIMARY KEY REFERENCES Song(id) ON DELETE CASCADE,
+    bpm REAL,
+    tempoConfidence REAL,
+    energy REAL,
+    loudnessDb REAL,
+    spectralCentroidHz REAL,
+    spectralRolloffHz REAL,
+    zeroCrossingRate REAL,
+    spectralBandwidthHz REAL,
+    rhythmStrength REAL,
+    chromaJson TEXT,
+    instrumentalness REAL,
+    danceability REAL,
+    acousticness REAL,
+    analyzedDurationMs INTEGER,
+    sampleRateHz INTEGER,
+    analysisVersion TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    errorMessage TEXT,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_audio_features_status ON TrackAudioFeatures(status);
+CREATE INDEX IF NOT EXISTS idx_audio_features_bpm ON TrackAudioFeatures(bpm);
+
+CREATE TABLE IF NOT EXISTS TrackClassification (
+    songId TEXT NOT NULL PRIMARY KEY REFERENCES Song(id) ON DELETE CASCADE,
+    primaryMood TEXT,
+    primaryGenre TEXT,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL DEFAULT 'METADATA',
+    isUserOverride INTEGER NOT NULL DEFAULT 0,
+    modelVersion TEXT NOT NULL,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS TrackMood (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    moodLabel TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL DEFAULT 'METADATA',
+    isUserOverride INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, moodLabel)
+);
+
+CREATE INDEX IF NOT EXISTS idx_track_mood_label ON TrackMood(moodLabel);
+
+CREATE TABLE IF NOT EXISTS TrackGenre (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    genreLabel TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.0,
+    source TEXT NOT NULL DEFAULT 'METADATA',
+    isUserOverride INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, genreLabel)
+);
+
+CREATE INDEX IF NOT EXISTS idx_track_genre_label ON TrackGenre(genreLabel);
+
+CREATE TABLE IF NOT EXISTS UserMusicPreferences (
+    prefKey TEXT NOT NULL PRIMARY KEY,
+    prefType TEXT NOT NULL,
+    weight REAL NOT NULL DEFAULT 0.0,
+    sampleCount INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_prefs_type ON UserMusicPreferences(prefType);
+
+CREATE TABLE IF NOT EXISTS TrackFeedback (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    feedbackType TEXT NOT NULL,
+    signalStrength REAL NOT NULL DEFAULT 1.0,
+    context TEXT,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_track_feedback_song ON TrackFeedback(songId);
+CREATE INDEX IF NOT EXISTS idx_track_feedback_type ON TrackFeedback(feedbackType);
+CREATE INDEX IF NOT EXISTS idx_track_feedback_created ON TrackFeedback(createdAt DESC);
+
+CREATE TABLE IF NOT EXISTS RecommendationHistory (
+    id TEXT NOT NULL PRIMARY KEY,
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    seedSongId TEXT REFERENCES Song(id) ON DELETE SET NULL,
+    score REAL NOT NULL,
+    reason TEXT NOT NULL,
+    outcome TEXT,
+    recommendedAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rec_history_song ON RecommendationHistory(songId);
+CREATE INDEX IF NOT EXISTS idx_rec_history_time ON RecommendationHistory(recommendedAt DESC);
+
+CREATE TABLE IF NOT EXISTS PlaylistGenerationHistory (
+    id TEXT NOT NULL PRIMARY KEY,
+    playlistId TEXT REFERENCES Playlist(id) ON DELETE SET NULL,
+    prompt TEXT NOT NULL,
+    presetType TEXT,
+    criteriaJson TEXT NOT NULL,
+    requestedDurationMs INTEGER,
+    actualDurationMs INTEGER NOT NULL DEFAULT 0,
+    trackCount INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_pl_gen_history_time ON PlaylistGenerationHistory(createdAt DESC);
+
+CREATE TABLE IF NOT EXISTS AIAnalysisStatus (
+    songId TEXT NOT NULL REFERENCES Song(id) ON DELETE CASCADE,
+    stage TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'PENDING',
+    fileFingerprint TEXT,
+    lastModifiedMs INTEGER,
+    analysisVersion TEXT NOT NULL,
+    retryCount INTEGER NOT NULL DEFAULT 0,
+    errorMessage TEXT,
+    updatedAt INTEGER NOT NULL,
+    PRIMARY KEY (songId, stage)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_status_stage_status ON AIAnalysisStatus(stage, status);
+
+CREATE TABLE IF NOT EXISTS AIModelVersion (
+    id TEXT NOT NULL PRIMARY KEY,
+    component TEXT NOT NULL,
+    version TEXT NOT NULL,
+    source TEXT NOT NULL,
+    license TEXT NOT NULL,
+    inputFormat TEXT NOT NULL,
+    supportedPlatforms TEXT NOT NULL,
+    isEnabled INTEGER NOT NULL DEFAULT 1,
+    registeredAt INTEGER NOT NULL
+);

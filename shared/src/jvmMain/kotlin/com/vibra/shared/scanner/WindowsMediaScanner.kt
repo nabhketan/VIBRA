@@ -91,18 +91,26 @@ class WindowsMediaScanner(
             var durationMs = 0L
             var genre: String? = null
             var year: Int? = null
+            var trackNumber: Int? = null
+            var bitrateKbps: Int? = null
+            var rawFormat: String? = null
             var artworkUri: String? = null
+            val fileSizeBytes = file.length().takeIf { it > 0L }
+            val lastModifiedMs = file.lastModified().takeIf { it > 0L }
 
             runCatching {
                 val audioFile = AudioFileIO.read(file)
                 val header = audioFile.audioHeader
                 durationMs = (header.trackLength * 1000L).coerceAtLeast(0L)
+                if (header.bitRateAsNumber > 0L) bitrateKbps = header.bitRateAsNumber.toInt()
+                header.format?.takeIf { it.isNotBlank() }?.let { rawFormat = it }
                 audioFile.tag?.let { tag ->
                     tag.getFirst(FieldKey.TITLE).takeIf { it.isNotBlank() }?.let { title = it }
                     tag.getFirst(FieldKey.ARTIST).takeIf { it.isNotBlank() }?.let { artist = it }
                     tag.getFirst(FieldKey.ALBUM).takeIf { it.isNotBlank() }?.let { album = it }
                     tag.getFirst(FieldKey.GENRE).takeIf { it.isNotBlank() }?.let { genre = it }
-                    tag.getFirst(FieldKey.YEAR).toIntOrNull()?.let { year = it }
+                    com.vibra.shared.ai.analysis.MetadataNormalizer.parseYear(tag.getFirst(FieldKey.YEAR))?.let { year = it }
+                    com.vibra.shared.ai.analysis.MetadataNormalizer.parseTrackNumber(tag.getFirst(FieldKey.TRACK))?.let { trackNumber = it }
                     val artwork = tag.firstArtwork
                     if (artwork != null) {
                         val artDir = File(System.getProperty("user.home"), ".vibra/artwork")
@@ -141,7 +149,13 @@ class WindowsMediaScanner(
                 normalizedPath = normalizedPath,
                 artworkUri = artworkUri,
                 sourceType = SourceType.LOCAL,
-                dateAdded = timestamp
+                dateAdded = timestamp,
+                trackNumber = trackNumber,
+                fileSizeBytes = fileSizeBytes,
+                bitrateKbps = bitrateKbps,
+                audioFormat = com.vibra.shared.ai.analysis.MetadataNormalizer.detectAudioFormat(rawFormat, file.absolutePath, null),
+                lastModifiedMs = lastModifiedMs,
+                isAvailable = true
             )
         }.getOrNull()
     }
