@@ -2,6 +2,7 @@ package com.vibra.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -14,7 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -222,29 +227,28 @@ fun LyricsOverlay(
 }
 
 @Composable
-fun EmbeddedLyricsView(
+fun FullWindowLyricsView(
     song: Song,
-    positionMs: Long,
-    durationMs: Long,
     lyricsRepository: LyricsRepository,
-    onSeekTo: (Long) -> Unit,
-    onCycleState: () -> Unit,
+    positionMs: Long,
+    onReturnToVisualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
     val lyricsData by lyricsRepository.observeLyricsForSong(song.id).collectAsState(initial = null)
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
     var isFetching by remember(song.id) { mutableStateOf(false) }
     var showEditor by remember(song.id) { mutableStateOf(false) }
     var manualPauseUntilMs by remember(song.id) { mutableStateOf(0L) }
+    val noIndicationSource = remember { MutableInteractionSource() }
 
     val lines = lyricsData?.lines.orEmpty()
+    // Only treat lyrics as synchronized when real LRC timestamps exist — never fake sync for plain text
     val isSynced = lyricsData?.format == LyricsFormat.LRC && lines.any { it.timestampMs != null }
-    val activeIndex = remember(lines, positionMs, durationMs, isSynced) {
+    val activeIndex = remember(lines, positionMs, isSynced) {
         if (isSynced) {
             LrcParser.findActiveLineIndex(lines, positionMs)
-        } else if (lines.isNotEmpty() && durationMs > 0L) {
-            ((positionMs.toFloat() / durationMs.toFloat()) * (lines.size - 1)).toInt().coerceIn(0, lines.lastIndex)
         } else {
             -1
         }
@@ -256,49 +260,69 @@ fun EmbeddedLyricsView(
         }
     }
 
-    LaunchedEffect(activeIndex, lines.size) {
-        val now = System.currentTimeMillis()
-        if (now >= manualPauseUntilMs && activeIndex >= 0 && activeIndex < lines.size) {
-            listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-        }
-    }
-
-    Box(
+    BoxWithConstraints(
         modifier = modifier
-            .background(VibraColors.Card)
-            .clickable(onClick = onCycleState)
+            .fillMaxSize()
+            .clickable(
+                interactionSource = noIndicationSource,
+                indication = null,
+                onClick = onReturnToVisualizer
+            )
     ) {
+        val isWide = maxWidth >= 600.dp
+        val activeFontSize = if (isWide) 28.sp else 21.sp
+        val inactiveFontSize = if (isWide) 20.sp else 16.sp
+        val plainFontSize = if (isWide) 20.sp else 16.sp
+        val lineSpacing = if (isWide) 18.dp else 14.dp
+        val horizontalPadding = if (isWide) 64.dp else 28.dp
+        val centerPadding = (maxHeight * 0.42f).coerceAtLeast(32.dp)
+        val centerOffsetPx = with(density) { ((maxHeight / 2f) - 20.dp).coerceAtLeast(0.dp).roundToPx() }
+
+        LaunchedEffect(activeIndex, isSynced, centerOffsetPx) {
+            val now = System.currentTimeMillis()
+            if (isSynced && now >= manualPauseUntilMs && activeIndex >= 0 && activeIndex < lines.size) {
+                listState.animateScrollToItem(index = activeIndex, scrollOffset = -centerOffsetPx)
+            }
+        }
+
+        val textShadow = remember {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.85f),
+                offset = Offset(0f, 2f),
+                blurRadius = 10f
+            )
+        }
+
         if (lines.isEmpty()) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(20.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = horizontalPadding, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    Icons.Rounded.Lyrics,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.height(10.dp))
                 Text(
-                    "No lyrics saved",
-                    style = MaterialTheme.typography.titleSmall,
+                    text = "No lyrics available for this track",
+                    style = (if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium).copy(
+                        shadow = textShadow
+                    ),
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Tap empty area to return to artwork",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = Color.White,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Tap anywhere to return to visualizer",
+                    style = MaterialTheme.typography.bodyMedium.copy(shadow = textShadow),
+                    color = Color.White.copy(alpha = 0.72f),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(18.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
                         enabled = !isFetching,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                         onClick = {
                             scope.launch {
                                 isFetching = true
@@ -307,78 +331,61 @@ fun EmbeddedLyricsView(
                             }
                         }
                     ) {
-                        Text(if (isFetching) "Searching..." else "Fetch", style = MaterialTheme.typography.labelSmall)
+                        Text(if (isFetching) "Searching..." else "Fetch Online")
                     }
                     OutlinedButton(
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                         onClick = { showEditor = true }
                     ) {
-                        Text("Add / LRC", style = MaterialTheme.typography.labelSmall)
+                        Text("Add / Edit LRC")
                     }
                 }
             }
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(top = 34.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = horizontalPadding,
+                    end = horizontalPadding,
+                    top = if (isSynced) centerPadding else 28.dp,
+                    bottom = if (isSynced) centerPadding else 28.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(lineSpacing),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 itemsIndexed(lines) { index, line ->
-                    val isActive = index == activeIndex
+                    val isActive = isSynced && index == activeIndex
+                    val textColor = when {
+                        !isSynced -> Color.White.copy(alpha = 0.90f)
+                        isActive -> Color.White
+                        index < activeIndex -> Color.White.copy(alpha = 0.46f)
+                        else -> Color.White.copy(alpha = 0.62f)
+                    }
+                    val fontSize = when {
+                        !isSynced -> plainFontSize
+                        isActive -> activeFontSize
+                        else -> inactiveFontSize
+                    }
                     Text(
                         text = line.text.ifBlank { "♪" },
-                        fontSize = (if (isActive) 16 else 13).sp,
+                        fontSize = fontSize,
+                        lineHeight = (fontSize.value * 1.35f).sp,
                         fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isActive) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
-                        },
+                        color = textColor,
                         textAlign = TextAlign.Center,
+                        style = LocalTextStyle.current.copy(shadow = textShadow),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val ts = line.timestampMs
-                                if (ts != null) {
-                                    onSeekTo(ts)
-                                } else {
-                                    onCycleState()
-                                }
-                            }
-                            .padding(vertical = 3.dp, horizontal = 6.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = onReturnToVisualizer
+                            )
+                            .padding(vertical = 2.dp)
                     )
                 }
-            }
-        }
-
-        // Subtle tap-to-cycle badge so users can always leave lyrics even when every line is timestamped
-        Surface(
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
-            shape = RoundedCornerShape(999.dp),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .clickable(onClick = onCycleState)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.Album,
-                    contentDescription = "Back to Artwork",
-                    modifier = Modifier.size(12.dp),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    "Art",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
             }
         }
     }
