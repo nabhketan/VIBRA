@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -264,17 +265,20 @@ fun MiniWaveformGraphic(
     secondary: Color = VibraColors.Accent,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier) {
+    Canvas(modifier = modifier.clipToBounds()) {
         val barCount = 22
-        val gap = 3f
-        val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
+        val step = (size.width / barCount).coerceAtLeast(1f)
+        val gap = (step * 0.42f).coerceIn(1f, 3f)
+        val barW = (step - gap).coerceAtLeast(1f)
+        val totalW = barCount * barW + (barCount - 1) * gap
+        val startX = ((size.width - totalW) / 2f).coerceAtLeast(0f)
         val heights = floatArrayOf(
             0.25f, 0.45f, 0.35f, 0.7f, 0.95f, 0.6f, 0.85f, 0.4f, 0.65f, 0.9f, 0.5f,
             0.75f, 0.35f, 0.8f, 0.55f, 0.4f, 0.7f, 0.9f, 0.45f, 0.6f, 0.3f, 0.2f
         )
         for (i in 0 until barCount) {
             val h = heights[i] * size.height
-            val x = i * (barW + gap)
+            val x = startX + i * (barW + gap)
             val y = (size.height - h) / 2f
             val color = when {
                 !active -> Color(0xFF3E4C59)
