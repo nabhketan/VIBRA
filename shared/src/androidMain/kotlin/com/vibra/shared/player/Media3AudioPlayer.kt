@@ -218,6 +218,11 @@ class Media3AudioPlayer(context: Context) : AudioPlayer {
         }
     }
 
+    override fun getCurrentPositionMs(): Long {
+        return runCatching { exoPlayer.currentPosition.coerceAtLeast(0L) }
+            .getOrDefault(_playbackState.value.positionMs)
+    }
+
     override suspend fun skipToNext() {
         scope.launch {
             if (exoPlayer.hasNextMediaItem()) {

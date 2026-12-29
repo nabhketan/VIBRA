@@ -66,6 +66,7 @@ import com.vibra.ui.components.DefaultVibraArtwork
 import com.vibra.ui.components.EmbeddedAudioVisualizer
 import com.vibra.ui.components.EqualizerDialog
 import com.vibra.ui.components.FullWindowLyricsView
+import com.vibra.ui.components.LrcCreatorScreen
 import com.vibra.ui.components.QueueDialog
 import com.vibra.ui.components.SidebarWaveformLogo
 import com.vibra.ui.components.SongMoreMenuButton
@@ -182,6 +183,7 @@ fun VibraApp(
         }
     }
     var showNowPlaying by remember { mutableStateOf(false) }
+    var lrcEditorSong by remember { mutableStateOf<Song?>(null) }
     var showQueueDialog by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
     var showAddFolderDialog by remember { mutableStateOf(false) }
@@ -686,7 +688,9 @@ fun VibraApp(
                     playlists = playlists,
                     audioVisualizer = audioVisualizer,
                     lyricsRepository = lyricsRepository,
+                    platformActions = platformActions,
                     onRequestAudioPermission = onRequestAudioPermission,
+                    onOpenLrcCreator = { song -> lrcEditorSong = song },
                     onClose = { showNowPlaying = false },
                     onTogglePlay = { scope.launch { audioPlayer.togglePlayPause() } },
                     onNext = { scope.launch { audioPlayer.skipToNext() } },
@@ -746,6 +750,18 @@ fun VibraApp(
                         }
                     },
                     onDismiss = { showAddFolderDialog = false }
+                )
+            }
+
+            val editorTarget = lrcEditorSong
+            if (editorTarget != null) {
+                LrcCreatorScreen(
+                    initialSong = editorTarget,
+                    audioPlayer = audioPlayer,
+                    lyricsRepository = lyricsRepository,
+                    platformActions = platformActions,
+                    onClose = { lrcEditorSong = null },
+                    onSaved = { lrcEditorSong = null }
                 )
             }
 
@@ -1244,7 +1260,9 @@ internal fun NowPlayingOverlay(
     playlists: List<Playlist>,
     audioVisualizer: AudioVisualizer,
     lyricsRepository: LyricsRepository,
+    platformActions: PlatformActions,
     onRequestAudioPermission: (() -> Unit)?,
+    onOpenLrcCreator: (Song) -> Unit,
     onClose: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
@@ -1454,6 +1472,7 @@ internal fun NowPlayingOverlay(
                                 onGoToArtist = onGoToArtist,
                                 onShare = onShareSong,
                                 onOpenWith = onOpenWithSong,
+                                onEditLyrics = { onOpenLrcCreator(song) },
                                 onRemoveFromLibrary = onRemoveFromLibrary
                             )
                         }
@@ -1548,6 +1567,7 @@ internal fun NowPlayingOverlay(
                                 onGoToArtist = onGoToArtist,
                                 onShare = onShareSong,
                                 onOpenWith = onOpenWithSong,
+                                onEditLyrics = { onOpenLrcCreator(song) },
                                 onRemoveFromLibrary = onRemoveFromLibrary
                             )
                         }
@@ -1574,7 +1594,9 @@ internal fun NowPlayingOverlay(
                     FullWindowLyricsView(
                         song = song,
                         lyricsRepository = lyricsRepository,
+                        platformActions = platformActions,
                         positionMs = state.positionMs,
+                        onOpenLrcCreator = { onOpenLrcCreator(song) },
                         onReturnToVisualizer = { displayState = PlayerDisplayState.VISUALIZER },
                         modifier = Modifier.fillMaxSize()
                     )

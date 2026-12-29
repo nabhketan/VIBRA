@@ -19,6 +19,12 @@ interface AudioPlayer {
     suspend fun skipToPrevious()
     suspend fun skipToIndex(index: Int)
 
+    /**
+     * Reads the exact current playback position directly from the active audio engine
+     * when supported, avoiding polling delay for live LRC timestamp recording.
+     */
+    fun getCurrentPositionMs(): Long = playbackState.value.positionMs
+
     fun setVolume(volume: Float)
     fun setVolumeBoost(percent: Int)
     fun setPlaybackSpeed(speed: Float)

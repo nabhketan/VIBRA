@@ -28,6 +28,8 @@ import com.vibra.shared.domain.interfaces.LyricsRepository
 import com.vibra.shared.domain.model.LyricsFormat
 import com.vibra.shared.domain.model.Song
 import com.vibra.shared.lyrics.LrcParser
+import com.vibra.shared.lyrics.LyricsSearchHelper
+import com.vibra.shared.platform.PlatformActions
 import kotlinx.coroutines.launch
 
 @Composable
@@ -230,16 +232,17 @@ fun LyricsOverlay(
 fun FullWindowLyricsView(
     song: Song,
     lyricsRepository: LyricsRepository,
+    platformActions: PlatformActions,
     positionMs: Long,
+    onOpenLrcCreator: () -> Unit,
     onReturnToVisualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scope = rememberCoroutineScope()
     val lyricsData by lyricsRepository.observeLyricsForSong(song.id).collectAsState(initial = null)
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    var isFetching by remember(song.id) { mutableStateOf(false) }
-    var showEditor by remember(song.id) { mutableStateOf(false) }
+    var browserStatus by remember(song.id) { mutableStateOf<String?>(null) }
+    var browserError by remember(song.id) { mutableStateOf<String?>(null) }
     var manualPauseUntilMs by remember(song.id) { mutableStateOf(0L) }
     val noIndicationSource = remember { MutableInteractionSource() }
 
@@ -320,26 +323,52 @@ fun FullWindowLyricsView(
                 Spacer(Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedButton(
-                        enabled = !isFetching,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
                         onClick = {
-                            scope.launch {
-                                isFetching = true
-                                lyricsRepository.fetchOnlineLyrics(song)
-                                isFetching = false
+                            val url = LyricsSearchHelper.buildLyricsSearchUrl(song)
+                            if (url == null) {
+                                browserError = "Cannot search online: song title is missing."
+                                browserStatus = null
+                            } else {
+                                val res = platformActions.openUrlInBrowser(url)
+                                if (res.isSuccess) {
+                                    val query = LyricsSearchHelper.buildLyricsSearchQuery(song).orEmpty()
+                                    browserStatus = "Opened browser search for \"$query\". Copy the lyrics, then tap Add / Edit LRC."
+                                    browserError = null
+                                } else {
+                                    browserError = "Could not open browser: ${res.exceptionOrNull()?.message ?: "Unavailable"}"
+                                    browserStatus = null
+                                }
                             }
                         }
                     ) {
-                        Text(if (isFetching) "Searching..." else "Fetch Online")
+                        Text("Fetch Online")
                     }
                     OutlinedButton(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                         border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
-                        onClick = { showEditor = true }
+                        onClick = onOpenLrcCreator
                     ) {
                         Text("Add / Edit LRC")
                     }
+                }
+                if (browserError != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = browserError!!,
+                        style = MaterialTheme.typography.labelMedium.copy(shadow = textShadow),
+                        color = Color(0xFFFFB4AB),
+                        textAlign = TextAlign.Center
+                    )
+                } else if (browserStatus != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = browserStatus!!,
+                        style = MaterialTheme.typography.labelMedium.copy(shadow = textShadow),
+                        color = Color(0xFF9DEAE0),
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         } else {
@@ -388,33 +417,5 @@ fun FullWindowLyricsView(
                 }
             }
         }
-    }
-
-    if (showEditor) {
-        var text by remember(lyricsData?.content) { mutableStateOf(lyricsData?.content ?: "") }
-        AlertDialog(
-            onDismissRequest = { showEditor = false },
-            title = { Text("Edit Lyrics (Plain or [mm:ss.xx] LRC)") },
-            text = {
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
-                    modifier = Modifier.fillMaxWidth().height(260.dp),
-                    placeholder = { Text("[00:12.00] Line one\n[00:16.50] Line two") }
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    scope.launch {
-                        val format = if (text.contains("[")) LyricsFormat.LRC else LyricsFormat.PLAIN
-                        lyricsRepository.saveLyrics(song.id, format, text, source = "MANUAL")
-                        showEditor = false
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditor = false }) { Text("Cancel") }
-            }
-        )
     }
 }

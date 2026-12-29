@@ -42,7 +42,9 @@ class LyricsRepositoryImpl(
             content = content,
             lines = lines,
             source = source,
-            updatedAt = updatedAt
+            updatedAt = updatedAt,
+            filePath = filePath,
+            syncStatus = syncStatus
         )
     }
 
@@ -63,17 +65,62 @@ class LyricsRepositoryImpl(
         content: String,
         source: String
     ) = withContext(Dispatchers.Default) {
-        val (detectedFormat, _) = LrcParser.parse(content, format)
+        val (detectedFormat, parsedLines) = LrcParser.parse(content, format)
         val now = Clock.System.now().toEpochMilliseconds()
         val existing = queries.selectLyricsBySongId(songId).executeAsOneOrNull()
+        val syncStatus = if (detectedFormat == LyricsFormat.LRC && parsedLines.any { it.timestampMs != null }) {
+            "SYNCED"
+        } else {
+            "UNSYNCED"
+        }
         queries.upsertLyrics(
             id = existing?.id ?: UUID.randomUUID().toString(),
             songId = songId,
             format = detectedFormat.name,
             content = content,
             source = source,
-            updatedAt = now
+            updatedAt = now,
+            filePath = existing?.filePath,
+            syncStatus = syncStatus
         )
+    }
+
+    override suspend fun saveSyncedLrc(
+        songId: String,
+        lrcContent: String,
+        filePath: String?,
+        source: String
+    ): Result<LyricsData> = withContext(Dispatchers.Default) {
+        runCatching {
+            val (detectedFormat, parsedLines) = LrcParser.parse(lrcContent, LyricsFormat.LRC)
+            require(detectedFormat == LyricsFormat.LRC && parsedLines.isNotEmpty() && parsedLines.all { it.timestampMs != null }) {
+                "LRC content must contain valid [mm:ss.xx] timestamps for every lyric line."
+            }
+            val now = Clock.System.now().toEpochMilliseconds()
+            val existing = queries.selectLyricsBySongId(songId).executeAsOneOrNull()
+            val id = existing?.id ?: UUID.randomUUID().toString()
+            queries.upsertLyrics(
+                id = id,
+                songId = songId,
+                format = LyricsFormat.LRC.name,
+                content = lrcContent,
+                source = source,
+                updatedAt = now,
+                filePath = filePath ?: existing?.filePath,
+                syncStatus = "SYNCED"
+            )
+            LyricsData(
+                id = id,
+                songId = songId,
+                format = LyricsFormat.LRC,
+                content = lrcContent,
+                lines = parsedLines,
+                source = source,
+                updatedAt = now,
+                filePath = filePath ?: existing?.filePath,
+                syncStatus = "SYNCED"
+            )
+        }
     }
 
     override suspend fun importLrcContent(songId: String, lrcContent: String) {

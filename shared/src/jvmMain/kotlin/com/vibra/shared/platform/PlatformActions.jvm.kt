@@ -11,6 +11,7 @@ import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.net.NetworkInterface
 import java.net.URI
+import java.security.MessageDigest
 
 actual class PlatformActions {
 
@@ -59,6 +60,51 @@ actual class PlatformActions {
             runCatching {
                 ProcessBuilder("rundll32.exe", "shell32.dll,OpenAs_RunDLL", file.absolutePath).start()
             }
+        }
+    }
+
+    actual fun openUrlInBrowser(url: String): Result<Boolean> {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+            return Result.failure(IllegalArgumentException("Only HTTP/HTTPS URLs can be opened in the browser"))
+        }
+        return runCatching {
+            val uri = URI(trimmed)
+            val desktopOpened = if (Desktop.isDesktopSupported()) {
+                val desktop = Desktop.getDesktop()
+                if (desktop.isSupported(Desktop.Action.BROWSE)) {
+                    runCatching { desktop.browse(uri); true }.getOrDefault(false)
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+            if (!desktopOpened) {
+                val os = System.getProperty("os.name").orEmpty().lowercase()
+                when {
+                    os.contains("win") -> ProcessBuilder("rundll32.exe", "url.dll,FileProtocolHandler", trimmed).start()
+                    os.contains("mac") -> ProcessBuilder("open", trimmed).start()
+                    else -> ProcessBuilder("xdg-open", trimmed).start()
+                }
+            }
+            true
+        }
+    }
+
+    actual fun saveLrcFile(songId: String, content: String): Result<String> {
+        return runCatching {
+            val dir = File(System.getProperty("user.home"), ".vibra/lyrics")
+            if (!dir.exists() && !dir.mkdirs()) {
+                error("Could not create local lyrics directory: ${dir.absolutePath}")
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(songId.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(24)
+            val file = File(dir, "track_$digest.lrc")
+            file.writeText(content, Charsets.UTF_8)
+            file.absolutePath
         }
     }
 

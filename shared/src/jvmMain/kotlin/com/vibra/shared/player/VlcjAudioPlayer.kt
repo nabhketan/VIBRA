@@ -268,6 +268,13 @@ class VlcjAudioPlayer(
         _playbackState.update { it.copy(positionMs = positionMs) }
     }
 
+    override fun getCurrentPositionMs(): Long {
+        return runCatching { mediaPlayer?.status()?.time() }
+            .getOrNull()
+            ?.takeIf { it >= 0L }
+            ?: _playbackState.value.positionMs
+    }
+
     override suspend fun skipToNext() {
         val state = _playbackState.value
         if (state.queue.isEmpty()) return

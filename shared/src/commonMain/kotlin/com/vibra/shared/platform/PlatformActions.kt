@@ -8,5 +8,7 @@ expect class PlatformActions {
     fun refreshNetworkStatus()
     fun shareSong(song: Song)
     fun openWithSong(song: Song)
+    fun openUrlInBrowser(url: String): Result<Boolean>
+    fun saveLrcFile(songId: String, content: String): Result<String>
     fun deleteSongFile(song: Song): Result<Boolean>
 }

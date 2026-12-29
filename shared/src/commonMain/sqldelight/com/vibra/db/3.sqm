@@ -1,0 +1,6 @@
+-- Migration 3 -> 4: Add local LRC file path and sync status to Lyrics table
+
+ALTER TABLE Lyrics ADD COLUMN filePath TEXT;
+ALTER TABLE Lyrics ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'UNSYNCED';
+
+UPDATE Lyrics SET syncStatus = 'SYNCED' WHERE format = 'LRC';

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.security.MessageDigest
 
 actual class PlatformActions(private val context: Context) {
 
@@ -103,6 +104,37 @@ actual class PlatformActions(private val context: Context) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(chooser) }
+    }
+
+    actual fun openUrlInBrowser(url: String): Result<Boolean> {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://") && !trimmed.startsWith("http://")) {
+            return Result.failure(IllegalArgumentException("Only HTTP/HTTPS URLs can be opened in the browser"))
+        }
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }
+    }
+
+    actual fun saveLrcFile(songId: String, content: String): Result<String> {
+        return runCatching {
+            val dir = File(context.filesDir, "lyrics")
+            if (!dir.exists() && !dir.mkdirs()) {
+                error("Could not create local lyrics directory: ${dir.absolutePath}")
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(songId.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(24)
+            val file = File(dir, "track_$digest.lrc")
+            file.writeText(content, Charsets.UTF_8)
+            file.absolutePath
+        }
     }
 
     actual fun deleteSongFile(song: Song): Result<Boolean> {

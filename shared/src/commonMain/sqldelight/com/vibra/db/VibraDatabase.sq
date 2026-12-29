@@ -93,7 +93,9 @@ CREATE TABLE Lyrics (
     format TEXT NOT NULL DEFAULT 'PLAIN',
     content TEXT NOT NULL,
     source TEXT NOT NULL DEFAULT 'MANUAL',
-    updatedAt INTEGER NOT NULL
+    updatedAt INTEGER NOT NULL,
+    filePath TEXT,
+    syncStatus TEXT NOT NULL DEFAULT 'UNSYNCED'
 );
 
 CREATE TABLE SavedStream (
@@ -533,8 +535,8 @@ selectLyricsBySongId:
 SELECT * FROM Lyrics WHERE songId = ?;
 
 upsertLyrics:
-INSERT OR REPLACE INTO Lyrics(id, songId, format, content, source, updatedAt)
-VALUES (?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO Lyrics(id, songId, format, content, source, updatedAt, filePath, syncStatus)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 deleteLyricsBySongId:
 DELETE FROM Lyrics WHERE songId = ?;

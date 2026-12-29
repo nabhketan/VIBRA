@@ -124,7 +124,9 @@ data class LyricsData(
     val content: String,
     val lines: List<LyricLine>,
     val source: String = "MANUAL",
-    val updatedAt: Long
+    val updatedAt: Long,
+    val filePath: String? = null,
+    val syncStatus: String = "UNSYNCED"
 )
 
 @Serializable

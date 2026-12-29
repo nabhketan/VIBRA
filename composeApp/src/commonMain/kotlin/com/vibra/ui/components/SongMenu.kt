@@ -29,6 +29,7 @@ fun SongMoreMenuButton(
     onGoToArtist: (String) -> Unit,
     onShare: (Song) -> Unit = {},
     onOpenWith: (Song) -> Unit = {},
+    onEditLyrics: ((Song) -> Unit)? = null,
     onSelect: ((Song) -> Unit)? = null,
     onRemoveFromLibrary: (Song) -> Unit
 ) {
@@ -83,6 +84,13 @@ fun SongMoreMenuButton(
                 leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
                 onClick = { expanded = false; showSongInfo = true }
             )
+            if (onEditLyrics != null) {
+                DropdownMenuItem(
+                    text = { Text("Add / Edit LRC") },
+                    leadingIcon = { Icon(Icons.Rounded.Lyrics, contentDescription = null) },
+                    onClick = { expanded = false; onEditLyrics(song) }
+                )
+            }
             if (onSelect != null) {
                 DropdownMenuItem(
                     text = { Text("Select") },
