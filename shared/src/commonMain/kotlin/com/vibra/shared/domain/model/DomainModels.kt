@@ -6,7 +6,8 @@ import kotlinx.serialization.Serializable
 enum class SourceType {
     LOCAL,
     ONLINE_URL,
-    ONLINE_PROVIDER
+    ONLINE_PROVIDER,
+    WIRELESS_PHONE
 }
 
 @Serializable

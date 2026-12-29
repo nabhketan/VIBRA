@@ -132,11 +132,12 @@ fun LibraryScreen(
     var showAddPlaylistDialog by remember { mutableStateOf(false) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var bulkResult by remember { mutableStateOf<BulkActionResult?>(null) }
+    var storageFilter by remember { mutableStateOf<com.vibra.shared.domain.model.SourceType?>(null) }
 
     val sortedAllSongs = remember(allSongs, sortAlphabetical) {
         if (sortAlphabetical) allSongs.sortedBy { it.title.lowercase() } else allSongs
     }
-    val visibleSongs: List<Song> = remember(selectedCategory, selectedGroupKey, sortedAllSongs, recentSongs, recentlyAdded, mostPlayed, favorites, searchQuery) {
+    val visibleSongs: List<Song> = remember(selectedCategory, selectedGroupKey, sortedAllSongs, recentSongs, recentlyAdded, mostPlayed, favorites, searchQuery, storageFilter) {
         val base = when (selectedCategory) {
             LibraryCategory.ALL_SONGS -> sortedAllSongs
             LibraryCategory.FAVORITES -> favorites
@@ -153,7 +154,8 @@ fun LibraryScreen(
                 }
             } else emptyList()
         }
-        if (searchQuery.isBlank()) base else base.filter { song ->
+        val byStorage = if (storageFilter == null) base else base.filter { it.sourceType == storageFilter }
+        if (searchQuery.isBlank()) byStorage else byStorage.filter { song ->
             song.title.contains(searchQuery, ignoreCase = true) ||
             song.artistName.contains(searchQuery, ignoreCase = true) ||
             song.albumTitle.contains(searchQuery, ignoreCase = true)
@@ -356,6 +358,26 @@ fun LibraryScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            // Storage location filter chips (All / Local Laptop / Wireless Phone / Online)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val options = listOf(
+                    null to "All Storage",
+                    com.vibra.shared.domain.model.SourceType.LOCAL to "Local Laptop",
+                    com.vibra.shared.domain.model.SourceType.WIRELESS_PHONE to "Wireless Phone",
+                    com.vibra.shared.domain.model.SourceType.ONLINE_URL to "Online"
+                )
+                items(options) { (type, label) ->
+                    FilterChip(
+                        selected = storageFilter == type,
+                        onClick = { storageFilter = type },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1042,8 +1064,13 @@ private fun SongRowItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val sourceLabel = when (song.sourceType) {
+                    com.vibra.shared.domain.model.SourceType.WIRELESS_PHONE -> "Wireless Phone"
+                    com.vibra.shared.domain.model.SourceType.LOCAL -> "Local Laptop"
+                    else -> "Online"
+                }
                 Text(
-                    "${song.artistName} • ${song.albumTitle}",
+                    "${song.artistName} • ${song.albumTitle} • $sourceLabel",
                     style = MaterialTheme.typography.labelMedium,
                     color = VibraColors.TextSecondary,
                     maxLines = 1,

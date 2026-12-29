@@ -137,6 +137,19 @@ fun main() {
                             onSelected(persistedUri)
                         }
                     }
+                },
+                onPickAudioFile = { onSelected ->
+                    val chooser = JFileChooser().apply {
+                        fileSelectionMode = JFileChooser.FILES_ONLY
+                        dialogTitle = "Select Audio File to Upload"
+                        fileFilter = javax.swing.filechooser.FileNameExtensionFilter(
+                            "Audio (MP3, FLAC, WAV, M4A, AAC, OGG, OPUS)",
+                            "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus"
+                        )
+                    }
+                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                        chooser.selectedFile?.absolutePath?.let(onSelected)
+                    }
                 }
             )
         }

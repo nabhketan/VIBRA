@@ -374,9 +374,9 @@ public class MainActivity extends Activity {
         }
 
         if (removableFound) {
-            updateStatus("2. SD Card Detection", "PASS", "Removable SD mounted");
+            updateStatus("2. SD Card Detection", "PASS", "Removable SD mounted (optional)");
         } else {
-            updateStatus("2. SD Card Detection", "WARN", "No removable SD detected");
+            updateStatus("2. SD Card Detection", "WARN", "No SD detected — internal storage supported");
         }
 
         boolean readGranted = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;

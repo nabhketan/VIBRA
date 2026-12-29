@@ -1,0 +1,14 @@
+{
+  "name": "vibra-relay-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency Node.js WebSocket + HTTP Range streaming relay for VIBRA Wireless Phone Music Server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/relay.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

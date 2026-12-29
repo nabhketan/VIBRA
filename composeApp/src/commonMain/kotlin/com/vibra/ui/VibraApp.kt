@@ -102,7 +102,8 @@ fun VibraApp(
     onEnterPip: (() -> Unit)? = null,
     onRequestOverlayPermission: (() -> Unit)? = null,
     onPickFolder: (((String) -> Unit) -> Unit)? = null,
-    onPickImage: (((String) -> Unit) -> Unit)? = null
+    onPickImage: (((String) -> Unit) -> Unit)? = null,
+    onPickAudioFile: (((String) -> Unit) -> Unit)? = null
 ) {
     val audioPlayer: AudioPlayer = koinInject()
     val musicRepository: MusicRepository = koinInject()
@@ -123,6 +124,7 @@ fun VibraApp(
     val platformActions: PlatformActions = koinInject()
     val selectionManager: com.vibra.shared.selection.SelectionManager = koinInject()
     val bulkActionManager: com.vibra.shared.selection.BulkActionManager = koinInject()
+    val wirelessPhoneManager: com.vibra.shared.wireless.WirelessPhoneManager = koinInject()
 
     var sidebarCollapsed by remember { mutableStateOf(false) }
     var eqBandsDb by remember { mutableStateOf(List(10) { 0f }) }
@@ -135,6 +137,7 @@ fun VibraApp(
     LaunchedEffect(Unit) {
         playbackRestorer.startObservingAndRestore()
         sessionTracker.startTracking()
+        wirelessPhoneManager.loadSavedConfig()
         val savedBoostEnabled = themeRepository.getSetting("audio_booster_enabled") == "true"
         val savedBoostPercent = (themeRepository.getSetting("audio_booster_percent")?.toIntOrNull() ?: 100).coerceIn(100, 600)
         audioBoosterEnabled = savedBoostEnabled
@@ -259,6 +262,10 @@ fun VibraApp(
                     artworkUri = update.artworkUri
                 )
                 if (result.isSuccess) {
+                    val savedSong = result.getOrNull()
+                    if (savedSong != null && savedSong.sourceType == com.vibra.shared.domain.model.SourceType.WIRELESS_PHONE) {
+                        wirelessPhoneManager.editRemoteMetadata(savedSong)
+                    }
                     metadataFeedbackMessage = "Song information saved."
                 }
                 result
@@ -488,7 +495,9 @@ fun VibraApp(
                                         },
                                         onCreatePlaylist = { name ->
                                             scope.launch { playlistRepository.createPlaylist(name) }
-                                        }
+                                        },
+                                        onPickUploadFile = onPickAudioFile,
+                                        onPickUploadFolder = onPickFolder
                                     )
                                 }
                             }
@@ -720,7 +729,9 @@ fun VibraApp(
                                 },
                                 onCreatePlaylist = { name ->
                                     scope.launch { playlistRepository.createPlaylist(name) }
-                                }
+                                },
+                                onPickUploadFile = onPickAudioFile,
+                                onPickUploadFolder = onPickFolder
                             )
                         }
                         }
@@ -935,7 +946,9 @@ private fun MainContent(
     onToggleFavorite: (String) -> Unit,
     onScanLibrary: () -> Unit,
     onAddFolder: () -> Unit,
-    onCreatePlaylist: (String) -> Unit
+    onCreatePlaylist: (String) -> Unit,
+    onPickUploadFile: (((String) -> Unit) -> Unit)? = null,
+    onPickUploadFolder: (((String) -> Unit) -> Unit)? = null
 ) {
     when (destination) {
         VibraDestination.HOME -> HomeScreen(
@@ -1050,7 +1063,9 @@ private fun MainContent(
             themeRepository = themeRepository,
             widgetController = widgetController,
             onScanLibrary = onScanLibrary,
-            onAddFolder = onAddFolder
+            onAddFolder = onAddFolder,
+            onPickUploadFile = onPickUploadFile,
+            onPickUploadFolder = onPickUploadFolder
         )
     }
 }

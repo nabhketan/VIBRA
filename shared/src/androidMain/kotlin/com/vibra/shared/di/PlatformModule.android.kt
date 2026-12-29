@@ -16,6 +16,8 @@ import com.vibra.shared.theme.ArtworkPaletteExtractor
 import com.vibra.shared.visualizer.AndroidAudioVisualizer
 import com.vibra.shared.visualizer.AudioVisualizer
 import com.vibra.shared.widget.AndroidWidgetController
+import com.vibra.shared.wireless.AndroidWirelessPhoneManager
+import com.vibra.shared.wireless.WirelessPhoneManager
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.Module
 import org.koin.dsl.module
@@ -30,4 +32,5 @@ actual fun platformModule(): Module = module {
     single { PlatformActions(androidContext()) }
     single<PlatformMetadataReader> { AndroidMetadataReader(androidContext()) }
     single<PlatformAudioDecoder> { AndroidAudioDecoder(androidContext()) }
+    single<WirelessPhoneManager> { AndroidWirelessPhoneManager() }
 }

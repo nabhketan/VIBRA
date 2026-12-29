@@ -26,10 +26,13 @@ import com.vibra.shared.domain.interfaces.WidgetController
 import com.vibra.shared.domain.model.Song
 import com.vibra.shared.domain.model.ThemeMode
 import com.vibra.shared.domain.model.ThemePreset
+import com.vibra.shared.wireless.WirelessPhoneManager
 import com.vibra.ui.components.GlassCard
 import com.vibra.ui.components.ToggleRow
 import com.vibra.ui.components.VibraColors
+import com.vibra.ui.components.WirelessPhoneServerCard
 import kotlinx.coroutines.launch
+import org.koin.compose.koinInject
 import org.jetbrains.compose.resources.painterResource
 import vibra.composeapp.generated.resources.Res
 import vibra.composeapp.generated.resources.vibra_logo
@@ -55,9 +58,12 @@ fun SettingsScreen(
     themeRepository: ThemeRepository,
     widgetController: WidgetController,
     onScanLibrary: () -> Unit,
-    onAddFolder: () -> Unit
+    onAddFolder: () -> Unit,
+    onPickUploadFile: (((String) -> Unit) -> Unit)? = null,
+    onPickUploadFolder: (((String) -> Unit) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
+    val wirelessManager: WirelessPhoneManager = koinInject()
     var notificationsEnabled by remember { mutableStateOf(true) }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -111,6 +117,11 @@ fun SettingsScreen(
                                 onScanLibrary = onScanLibrary,
                                 onAddFolder = onAddFolder
                             )
+                            WirelessPhoneServerCard(
+                                manager = wirelessManager,
+                                onPickUploadFile = onPickUploadFile,
+                                onPickUploadFolder = onPickUploadFolder
+                            )
                             ConnectedDevicesCard(
                                 onOpenMiniPlayer = { scope.launch { widgetController.requestWidgetPinOrShow() } },
                                 onRequestOverlayPermission = onRequestOverlayPermission
@@ -154,6 +165,13 @@ fun SettingsScreen(
                         songCount = allSongs.size,
                         onScanLibrary = onScanLibrary,
                         onAddFolder = onAddFolder
+                    )
+                }
+                item {
+                    WirelessPhoneServerCard(
+                        manager = wirelessManager,
+                        onPickUploadFile = onPickUploadFile,
+                        onPickUploadFolder = onPickUploadFolder
                     )
                 }
                 item { NotificationsCard(notificationsEnabled) { notificationsEnabled = it } }

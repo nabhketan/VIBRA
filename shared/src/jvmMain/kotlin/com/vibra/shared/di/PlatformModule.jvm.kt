@@ -16,6 +16,8 @@ import com.vibra.shared.theme.ArtworkPaletteExtractor
 import com.vibra.shared.visualizer.AudioVisualizer
 import com.vibra.shared.visualizer.WindowsAudioVisualizer
 import com.vibra.shared.widget.WindowsWidgetController
+import com.vibra.shared.wireless.DesktopWirelessPhoneManager
+import com.vibra.shared.wireless.WirelessPhoneManager
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
@@ -30,4 +32,5 @@ actual fun platformModule(): Module = module {
     single { PlatformActions() }
     single<PlatformMetadataReader> { WindowsMetadataReader() }
     single<PlatformAudioDecoder> { WindowsAudioDecoder() }
+    single<WirelessPhoneManager> { DesktopWirelessPhoneManager(get(), get()) }
 }

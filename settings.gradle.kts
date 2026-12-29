@@ -31,3 +31,4 @@ dependencyResolutionManagement {
 include(":shared")
 include(":composeApp")
 include(":compatTestApp")
+include(":phoneServerApp")
