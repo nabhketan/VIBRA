@@ -43,33 +43,39 @@ class PlaylistRepositoryImpl(
     }
 
     override fun observePlaylistTracks(playlistId: String): Flow<List<Song>> {
-        return queries.selectTracksForPlaylist(playlistId)
-            .asFlow()
-            .mapToList(Dispatchers.Default)
-            .map { songs ->
-                songs.map {
-                    Song(
-                        id = it.id,
-                        title = it.title,
-                        artistId = it.artistId,
-                        artistName = it.artistName,
-                        albumId = it.albumId,
-                        albumTitle = it.albumTitle,
-                        durationMs = it.durationMs,
-                        genre = it.genre,
-                        year = it.year?.toInt(),
-                        filePath = it.filePath,
-                        normalizedPath = it.normalizedPath,
-                        artworkUri = it.artworkUri,
-                        sourceType = runCatching { SourceType.valueOf(it.sourceType) }.getOrDefault(SourceType.LOCAL),
-                        streamUrl = it.streamUrl,
-                        mimeType = it.mimeType,
-                        dateAdded = it.dateAdded,
-                        playCount = it.playCount,
-                        lastPlayedAt = it.lastPlayedAt
-                    )
-                }
+        return kotlinx.coroutines.flow.combine(
+            queries.selectTracksForPlaylist(playlistId).asFlow().mapToList(Dispatchers.Default),
+            queries.selectFavoriteSongs().asFlow().mapToList(Dispatchers.Default)
+        ) { songs, favs ->
+            val favIds = favs.map { it.id }.toSet()
+            songs.map {
+                Song(
+                    id = it.id,
+                    title = it.title,
+                    artistId = it.artistId,
+                    artistName = it.artistName,
+                    albumId = it.albumId,
+                    albumTitle = it.albumTitle,
+                    durationMs = it.durationMs,
+                    genre = it.genre,
+                    year = it.year?.toInt(),
+                    filePath = it.filePath,
+                    normalizedPath = it.normalizedPath,
+                    artworkUri = it.artworkUri,
+                    sourceType = runCatching { SourceType.valueOf(it.sourceType) }.getOrDefault(SourceType.LOCAL),
+                    streamUrl = it.streamUrl,
+                    mimeType = it.mimeType,
+                    dateAdded = it.dateAdded,
+                    playCount = it.playCount,
+                    lastPlayedAt = it.lastPlayedAt,
+                    isFavorite = it.id in favIds,
+                    trackNumber = it.trackNumber?.toInt(),
+                    albumArtist = it.albumArtist,
+                    discNumber = it.discNumber?.toInt(),
+                    composer = it.composer
+                )
             }
+        }
     }
 
     override suspend fun createPlaylist(

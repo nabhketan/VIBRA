@@ -17,6 +17,19 @@ interface MusicRepository {
 
     suspend fun getSongById(id: String): Song?
     suspend fun upsertSongs(songs: List<Song>)
+    suspend fun updateSongMetadata(
+        songId: String,
+        title: String,
+        artistName: String,
+        albumTitle: String,
+        albumArtist: String? = null,
+        genre: String? = null,
+        year: Int? = null,
+        trackNumber: Int? = null,
+        discNumber: Int? = null,
+        composer: String? = null,
+        artworkUri: String? = null
+    ): Result<Song>
     suspend fun deleteSong(id: String)
     suspend fun toggleFavorite(songId: String): Boolean
     suspend fun recordPlayback(songId: String, durationPlayedMs: Long)

@@ -1,0 +1,5 @@
+-- Migration 4 -> 5: Add editable metadata columns to Song table
+
+ALTER TABLE Song ADD COLUMN albumArtist TEXT;
+ALTER TABLE Song ADD COLUMN discNumber INTEGER;
+ALTER TABLE Song ADD COLUMN composer TEXT;

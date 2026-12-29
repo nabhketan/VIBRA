@@ -40,7 +40,10 @@ data class Song(
     val normalizedTitle: String? = null,
     val normalizedArtist: String? = null,
     val normalizedAlbum: String? = null,
-    val metadataQuality: Float = 0f
+    val metadataQuality: Float = 0f,
+    val albumArtist: String? = null,
+    val discNumber: Int? = null,
+    val composer: String? = null
 )
 
 @Serializable

@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
     private val audioPlayer: AudioPlayer by inject()
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var pendingFolderCallback: ((String) -> Unit)? = null
+    private var pendingImageCallback: ((String) -> Unit)? = null
     private var pendingVoiceCallback: ((VoiceSearchEvent) -> Unit)? = null
 
     private fun hasNetworkConnection(): Boolean {
@@ -111,6 +112,35 @@ class MainActivity : ComponentActivity() {
         pendingFolderCallback = null
     }
 
+    private val imagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = runCatching {
+                val mime = contentResolver.getType(uri).orEmpty()
+                val ext = when {
+                    mime.contains("png") -> "png"
+                    mime.contains("webp") -> "webp"
+                    mime.contains("bmp") -> "bmp"
+                    else -> "jpg"
+                }
+                val dir = java.io.File(filesDir, "artwork")
+                if (!dir.exists()) dir.mkdirs()
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest("${uri}_${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                    .take(24)
+                val dest = java.io.File(dir, "cover_$digest.$ext")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                if (dest.exists() && dest.length() > 0L) dest.toURI().toString() else uri.toString()
+            }.getOrDefault(uri.toString())
+            pendingImageCallback?.invoke(savedPath)
+        }
+        pendingImageCallback = null
+    }
+
     override fun onStart() {
         super.onStart()
         stopService(Intent(this, FloatingMiniPlayerService::class.java))
@@ -176,6 +206,10 @@ class MainActivity : ComponentActivity() {
                 onPickFolder = { callback ->
                     pendingFolderCallback = callback
                     folderPickerLauncher.launch(null)
+                },
+                onPickImage = { callback ->
+                    pendingImageCallback = callback
+                    imagePickerLauncher.launch(arrayOf("image/*"))
                 }
             )
         }

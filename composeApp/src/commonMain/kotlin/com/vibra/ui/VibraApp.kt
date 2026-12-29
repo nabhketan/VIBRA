@@ -66,9 +66,11 @@ import com.vibra.ui.components.DefaultVibraArtwork
 import com.vibra.ui.components.EmbeddedAudioVisualizer
 import com.vibra.ui.components.EqualizerDialog
 import com.vibra.ui.components.FullWindowLyricsView
+import com.vibra.ui.components.LocalSongMetadataEditorActions
 import com.vibra.ui.components.LrcCreatorScreen
 import com.vibra.ui.components.QueueDialog
 import com.vibra.ui.components.SidebarWaveformLogo
+import com.vibra.ui.components.SongMetadataEditorActions
 import com.vibra.ui.components.SongMoreMenuButton
 import com.vibra.ui.components.VibraColors
 import com.vibra.ui.navigation.VibraDestination
@@ -99,7 +101,8 @@ fun VibraApp(
     onVoiceSearch: (((VoiceSearchEvent) -> Unit) -> Unit)? = null,
     onEnterPip: (() -> Unit)? = null,
     onRequestOverlayPermission: (() -> Unit)? = null,
-    onPickFolder: (((String) -> Unit) -> Unit)? = null
+    onPickFolder: (((String) -> Unit) -> Unit)? = null,
+    onPickImage: (((String) -> Unit) -> Unit)? = null
 ) {
     val audioPlayer: AudioPlayer = koinInject()
     val musicRepository: MusicRepository = koinInject()
@@ -176,6 +179,27 @@ fun VibraApp(
     val playlists by playlistRepository.observeAllPlaylists().collectAsState(initial = emptyList())
     val scanProgress by mediaScanner.scanProgress.collectAsState(initial = ScanProgress())
 
+    // Overlay live DB metadata, cover artwork, and favourite status onto playback snapshots
+    val favoriteIds = remember(favorites) { favorites.map { it.id }.toSet() }
+    val allSongsById = remember(allSongs) { allSongs.associateBy { it.id } }
+    val livePlaybackState = remember(playbackState, allSongsById, favoriteIds) {
+        val liveSong = playbackState.currentSong?.let { raw ->
+            (allSongsById[raw.id] ?: raw).copy(isFavorite = raw.id in favoriteIds)
+        }
+        val liveQueue = playbackState.queue.map { raw ->
+            (allSongsById[raw.id] ?: raw).copy(isFavorite = raw.id in favoriteIds)
+        }
+        playbackState.copy(currentSong = liveSong, queue = liveQueue)
+    }
+
+    var metadataFeedbackMessage by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(metadataFeedbackMessage) {
+        if (metadataFeedbackMessage != null) {
+            kotlinx.coroutines.delay(2600L)
+            metadataFeedbackMessage = null
+        }
+    }
+
     var currentDestination by remember { mutableStateOf(VibraDestination.HOME) }
     LaunchedEffect(currentDestination) {
         if (currentDestination != VibraDestination.LIBRARY) {
@@ -197,12 +221,12 @@ fun VibraApp(
     val scope = rememberCoroutineScope()
     var dynamicPalette by remember { mutableStateOf<DynamicPalette?>(null) }
 
-    LaunchedEffect(playbackState.currentSong?.artworkUri) {
-        dynamicPalette = paletteExtractor.extractPalette(playbackState.currentSong?.artworkUri)
+    LaunchedEffect(livePlaybackState.currentSong?.artworkUri) {
+        dynamicPalette = paletteExtractor.extractPalette(livePlaybackState.currentSong?.artworkUri)
     }
 
-    LaunchedEffect(playbackState.currentSong, playbackState.isPlaying, activePreset, dynamicPalette) {
-        val song = playbackState.currentSong
+    LaunchedEffect(livePlaybackState.currentSong, livePlaybackState.isPlaying, activePreset, dynamicPalette) {
+        val song = livePlaybackState.currentSong
         val accentHex = dynamicPalette?.let { "#%08X".format(it.accentArgb) } ?: activePreset.accentColorHex
         val bgHex = dynamicPalette?.let { "#%08X".format(it.darkBackgroundArgb) } ?: activePreset.backgroundHex
         widgetController.updateWidget(
@@ -210,13 +234,39 @@ fun VibraApp(
                 songTitle = song?.title ?: "Not Playing",
                 artistName = song?.artistName ?: "VIBRA",
                 artworkUri = song?.artworkUri,
-                isPlaying = playbackState.isPlaying,
+                isPlaying = livePlaybackState.isPlaying,
                 accentColorHex = accentHex,
                 backgroundColorHex = bgHex
             )
         )
     }
 
+    val songMetadataEditorActions = remember(onPickImage, musicRepository) {
+        SongMetadataEditorActions(
+            onPickImage = onPickImage,
+            onSaveMetadata = { update ->
+                val result = musicRepository.updateSongMetadata(
+                    songId = update.songId,
+                    title = update.title,
+                    artistName = update.artistName,
+                    albumTitle = update.albumTitle,
+                    albumArtist = update.albumArtist,
+                    genre = update.genre,
+                    year = update.year,
+                    trackNumber = update.trackNumber,
+                    discNumber = update.discNumber,
+                    composer = update.composer,
+                    artworkUri = update.artworkUri
+                )
+                if (result.isSuccess) {
+                    metadataFeedbackMessage = "Song information saved."
+                }
+                result
+            }
+        )
+    }
+
+    CompositionLocalProvider(LocalSongMetadataEditorActions provides songMetadataEditorActions) {
     VibraTheme(preset = activePreset) {
         Surface(
             modifier = Modifier.fillMaxSize(),
@@ -446,7 +496,7 @@ fun VibraApp(
                     }
 
                     DesktopPlayerBar(
-                        state = playbackState,
+                        state = livePlaybackState,
                         onTogglePlay = {
                             scope.launch {
                                 if (playbackState.currentSong == null && allSongs.isNotEmpty()) {
@@ -502,9 +552,9 @@ fun VibraApp(
                     },
                     bottomBar = {
                         Column {
-                            if (playbackState.currentSong != null) {
+                            if (livePlaybackState.currentSong != null) {
                                 MobileMiniPlayer(
-                                    state = playbackState,
+                                    state = livePlaybackState,
                                     onTogglePlay = { scope.launch { audioPlayer.togglePlayPause() } },
                                     onNext = { scope.launch { audioPlayer.skipToNext() } },
                                     onClick = { showNowPlaying = true }
@@ -679,12 +729,12 @@ fun VibraApp(
             }
 
             AnimatedVisibility(
-                visible = showNowPlaying && playbackState.currentSong != null,
+                visible = showNowPlaying && livePlaybackState.currentSong != null,
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
                 NowPlayingOverlay(
-                    state = playbackState,
+                    state = livePlaybackState,
                     playlists = playlists,
                     audioVisualizer = audioVisualizer,
                     lyricsRepository = lyricsRepository,
@@ -755,8 +805,10 @@ fun VibraApp(
 
             val editorTarget = lrcEditorSong
             if (editorTarget != null) {
+                val liveEditorSong = (allSongsById[editorTarget.id] ?: editorTarget)
+                    .copy(isFavorite = editorTarget.id in favoriteIds)
                 LrcCreatorScreen(
-                    initialSong = editorTarget,
+                    initialSong = liveEditorSong,
                     audioPlayer = audioPlayer,
                     lyricsRepository = lyricsRepository,
                     platformActions = platformActions,
@@ -807,8 +859,29 @@ fun VibraApp(
                     onDismiss = { showEqualizerDialog = false }
                 )
             }
+
+            if (metadataFeedbackMessage != null) {
+                Surface(
+                    color = VibraColors.CardActive,
+                    shape = RoundedCornerShape(999.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, VibraColors.GenreLofi.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 104.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = VibraColors.GenreLofi, modifier = Modifier.size(18.dp))
+                        Text(metadataFeedbackMessage!!, style = MaterialTheme.typography.labelLarge, color = VibraColors.TextPrimary)
+                    }
+                }
+            }
         }
         }
+    }
     }
 }
 
@@ -1473,6 +1546,7 @@ internal fun NowPlayingOverlay(
                                 onShare = onShareSong,
                                 onOpenWith = onOpenWithSong,
                                 onEditLyrics = { onOpenLrcCreator(song) },
+                                showQueueActions = false,
                                 onRemoveFromLibrary = onRemoveFromLibrary
                             )
                         }
@@ -1568,6 +1642,7 @@ internal fun NowPlayingOverlay(
                                 onShare = onShareSong,
                                 onOpenWith = onOpenWithSong,
                                 onEditLyrics = { onOpenLrcCreator(song) },
+                                showQueueActions = false,
                                 onRemoveFromLibrary = onRemoveFromLibrary
                             )
                         }
@@ -1596,6 +1671,7 @@ internal fun NowPlayingOverlay(
                         lyricsRepository = lyricsRepository,
                         platformActions = platformActions,
                         positionMs = state.positionMs,
+                        onSeekTo = onSeek,
                         onOpenLrcCreator = { onOpenLrcCreator(song) },
                         onReturnToVisualizer = { displayState = PlayerDisplayState.VISUALIZER },
                         modifier = Modifier.fillMaxSize()
@@ -1646,7 +1722,7 @@ internal fun NowPlayingOverlay(
                         Icon(
                             imageVector = if (song.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = if (song.isFavorite) "Remove from Favorites" else "Add to Favorites",
-                            tint = if (song.isFavorite) VibraColors.NeonPink else Color.White.copy(alpha = 0.9f)
+                            tint = if (song.isFavorite) Color(0xFFFF3B4E) else Color.White.copy(alpha = 0.9f)
                         )
                     }
                 }

@@ -109,6 +109,34 @@ fun main() {
                     if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                         chooser.selectedFile?.absolutePath?.let(onSelected)
                     }
+                },
+                onPickImage = { onSelected ->
+                    val chooser = JFileChooser().apply {
+                        fileSelectionMode = JFileChooser.FILES_ONLY
+                        dialogTitle = "Select Cover Artwork Image"
+                        fileFilter = javax.swing.filechooser.FileNameExtensionFilter(
+                            "Images (PNG, JPG, JPEG, WEBP, BMP)",
+                            "png", "jpg", "jpeg", "webp", "bmp"
+                        )
+                    }
+                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                        val selected = chooser.selectedFile
+                        if (selected != null && selected.isFile) {
+                            val persistedUri = runCatching {
+                                val dir = java.io.File(System.getProperty("user.home"), ".vibra/artwork")
+                                if (!dir.exists()) dir.mkdirs()
+                                val ext = selected.extension.lowercase().takeIf { it in setOf("png", "jpg", "jpeg", "webp", "bmp") } ?: "jpg"
+                                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest("${selected.absolutePath}_${System.currentTimeMillis()}".toByteArray(Charsets.UTF_8))
+                                    .joinToString("") { "%02x".format(it) }
+                                    .take(24)
+                                val dest = java.io.File(dir, "cover_$digest.$ext")
+                                selected.copyTo(dest, overwrite = true)
+                                dest.toURI().toString()
+                            }.getOrDefault(selected.toURI().toString())
+                            onSelected(persistedUri)
+                        }
+                    }
                 }
             )
         }

@@ -61,7 +61,10 @@ class MusicRepositoryImpl(
             normalizedTitle = normalizedTitle,
             normalizedArtist = normalizedArtist,
             normalizedAlbum = normalizedAlbum,
-            metadataQuality = metadataQuality.toFloat()
+            metadataQuality = metadataQuality.toFloat(),
+            albumArtist = albumArtist,
+            discNumber = discNumber?.toInt(),
+            composer = composer
         )
     }
 
@@ -190,9 +193,70 @@ class MusicRepositoryImpl(
                     normalizedTitle = existing?.normalizedTitle ?: normTitle,
                     normalizedArtist = existing?.normalizedArtist ?: normArtist,
                     normalizedAlbum = existing?.normalizedAlbum ?: normAlbum,
-                    metadataQuality = if (song.metadataQuality > 0f) song.metadataQuality.toDouble() else (existing?.metadataQuality ?: 0.0)
+                    metadataQuality = if (song.metadataQuality > 0f) song.metadataQuality.toDouble() else (existing?.metadataQuality ?: 0.0),
+                    albumArtist = song.albumArtist ?: existing?.albumArtist,
+                    discNumber = song.discNumber?.toLong() ?: existing?.discNumber,
+                    composer = song.composer ?: existing?.composer
                 )
             }
+        }
+    }
+
+    override suspend fun updateSongMetadata(
+        songId: String,
+        title: String,
+        artistName: String,
+        albumTitle: String,
+        albumArtist: String?,
+        genre: String?,
+        year: Int?,
+        trackNumber: Int?,
+        discNumber: Int?,
+        composer: String?,
+        artworkUri: String?
+    ): Result<Song> = withContext(Dispatchers.Default) {
+        runCatching {
+            val cleanTitle = title.trim()
+            require(cleanTitle.isNotEmpty()) { "Song title cannot be empty." }
+            val existing = queries.selectSongById(songId).executeAsOneOrNull()
+                ?: error("Song not found in library.")
+            val cleanArtist = artistName.trim().ifEmpty { "Unknown Artist" }
+            val cleanAlbum = albumTitle.trim().ifEmpty { "Unknown Album" }
+            val cleanAlbumArtist = albumArtist?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanGenre = genre?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanComposer = composer?.trim()?.takeIf { it.isNotEmpty() }
+            val cleanArtwork = artworkUri?.trim()?.takeIf { it.isNotEmpty() }
+            val normTitle = MetadataNormalizer.normalizeKey(cleanTitle)
+            val normArtist = MetadataNormalizer.normalizeKey(cleanArtist)
+            val normAlbum = MetadataNormalizer.normalizeKey(cleanAlbum)
+            val artistId = MetadataNormalizer.stableEntityId("artist", normArtist)
+            val albumId = MetadataNormalizer.stableEntityId("album", "${normAlbum}_$artistId")
+
+            db.transaction {
+                queries.upsertArtist(artistId, cleanArtist, cleanArtwork)
+                queries.upsertAlbum(albumId, cleanAlbum, artistId, year?.toLong(), cleanArtwork)
+                queries.updateSongMetadata(
+                    title = cleanTitle,
+                    artistId = artistId,
+                    artistName = cleanArtist,
+                    albumId = albumId,
+                    albumTitle = cleanAlbum,
+                    albumArtist = cleanAlbumArtist,
+                    genre = cleanGenre,
+                    year = year?.toLong(),
+                    trackNumber = trackNumber?.toLong(),
+                    discNumber = discNumber?.toLong(),
+                    composer = cleanComposer,
+                    artworkUri = cleanArtwork,
+                    normalizedTitle = normTitle,
+                    normalizedArtist = normArtist,
+                    normalizedAlbum = normAlbum,
+                    id = songId
+                )
+            }
+            val updated = queries.selectSongById(songId).executeAsOne()
+            val fav = queries.isFavorite(songId).executeAsOne()
+            updated.toDomain(if (fav) setOf(songId) else emptySet())
         }
     }
 

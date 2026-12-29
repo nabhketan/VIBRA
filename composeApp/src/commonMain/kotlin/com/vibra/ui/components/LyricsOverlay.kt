@@ -234,16 +234,18 @@ fun FullWindowLyricsView(
     lyricsRepository: LyricsRepository,
     platformActions: PlatformActions,
     positionMs: Long,
+    onSeekTo: (Long) -> Unit,
     onOpenLrcCreator: () -> Unit,
     onReturnToVisualizer: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val scope = rememberCoroutineScope()
     val lyricsData by lyricsRepository.observeLyricsForSong(song.id).collectAsState(initial = null)
     val listState = rememberLazyListState()
     val density = LocalDensity.current
     var browserStatus by remember(song.id) { mutableStateOf<String?>(null) }
     var browserError by remember(song.id) { mutableStateOf<String?>(null) }
-    var manualPauseUntilMs by remember(song.id) { mutableStateOf(0L) }
+    var lastScrolledIndex by remember(song.id) { mutableStateOf(-1) }
     val noIndicationSource = remember { MutableInteractionSource() }
 
     val lines = lyricsData?.lines.orEmpty()
@@ -257,10 +259,9 @@ fun FullWindowLyricsView(
         }
     }
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
-            manualPauseUntilMs = System.currentTimeMillis() + 4000L
-        }
+    // Reset scroll tracking when lyrics change (e.g. newly created LRC loaded)
+    LaunchedEffect(lyricsData?.id, lyricsData?.updatedAt) {
+        lastScrolledIndex = -1
     }
 
     BoxWithConstraints(
@@ -278,13 +279,23 @@ fun FullWindowLyricsView(
         val plainFontSize = if (isWide) 20.sp else 16.sp
         val lineSpacing = if (isWide) 18.dp else 14.dp
         val horizontalPadding = if (isWide) 64.dp else 28.dp
-        val centerPadding = (maxHeight * 0.42f).coerceAtLeast(32.dp)
-        val centerOffsetPx = with(density) { ((maxHeight / 2f) - 20.dp).coerceAtLeast(0.dp).roundToPx() }
+        val halfViewport = maxHeight / 2f
+        val fallbackItemHeightPx = with(density) { (activeFontSize.value * 1.35f).dp.roundToPx() + 4.dp.roundToPx() }
 
-        LaunchedEffect(activeIndex, isSynced, centerOffsetPx) {
-            val now = System.currentTimeMillis()
-            if (isSynced && now >= manualPauseUntilMs && activeIndex >= 0 && activeIndex < lines.size) {
-                listState.animateScrollToItem(index = activeIndex, scrollOffset = -centerOffsetPx)
+        // Keep the active lyric line vertically centred; only scroll when the active line index actually changes
+        LaunchedEffect(activeIndex, isSynced, halfViewport) {
+            if (isSynced && activeIndex >= 0 && activeIndex < lines.size && activeIndex != lastScrolledIndex) {
+                val measuredHeight = listState.layoutInfo.visibleItemsInfo
+                    .firstOrNull { it.index == activeIndex }
+                    ?.size
+                    ?: fallbackItemHeightPx
+                val centerScrollOffset = (measuredHeight / 2).coerceAtLeast(0)
+                if (lastScrolledIndex < 0) {
+                    listState.scrollToItem(index = activeIndex, scrollOffset = centerScrollOffset)
+                } else {
+                    listState.animateScrollToItem(index = activeIndex, scrollOffset = centerScrollOffset)
+                }
+                lastScrolledIndex = activeIndex
             }
         }
 
@@ -378,14 +389,15 @@ fun FullWindowLyricsView(
                 contentPadding = PaddingValues(
                     start = horizontalPadding,
                     end = horizontalPadding,
-                    top = if (isSynced) centerPadding else 28.dp,
-                    bottom = if (isSynced) centerPadding else 28.dp
+                    top = if (isSynced) halfViewport else 28.dp,
+                    bottom = if (isSynced) halfViewport else 28.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(lineSpacing),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 itemsIndexed(lines) { index, line ->
                     val isActive = isSynced && index == activeIndex
+                    val lineTimestampMs = line.timestampMs?.takeIf { isSynced && it >= 0L }
                     val textColor = when {
                         !isSynced -> Color.White.copy(alpha = 0.90f)
                         isActive -> Color.White
@@ -407,12 +419,29 @@ fun FullWindowLyricsView(
                         style = LocalTextStyle.current.copy(shadow = textShadow),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onReturnToVisualizer
-                            )
-                            .padding(vertical = 2.dp)
+                                indication = null
+                            ) {
+                                if (lineTimestampMs != null) {
+                                    onSeekTo(lineTimestampMs)
+                                    val measuredHeight = listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.index == index }
+                                        ?.size
+                                        ?: fallbackItemHeightPx
+                                    lastScrolledIndex = index
+                                    scope.launch {
+                                        listState.animateScrollToItem(
+                                            index = index,
+                                            scrollOffset = (measuredHeight / 2).coerceAtLeast(0)
+                                        )
+                                    }
+                                } else {
+                                    onReturnToVisualizer()
+                                }
+                            }
+                            .padding(vertical = 2.dp, horizontal = 6.dp)
                     )
                 }
             }

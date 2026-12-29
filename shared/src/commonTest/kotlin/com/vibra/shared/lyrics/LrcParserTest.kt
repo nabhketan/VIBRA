@@ -45,6 +45,13 @@ class LrcParserTest {
         assertEquals(0, LrcParser.findActiveLineIndex(lines, 5000L))
         assertEquals(1, LrcParser.findActiveLineIndex(lines, 15000L))
         assertEquals(3, LrcParser.findActiveLineIndex(lines, 35000L))
+
+        val precisionLrc = "[01:35.00]Jump exact\n[01:35.250]Quarter second later\n[01:36]Next second"
+        val (precFmt, precLines) = LrcParser.parse(precisionLrc)
+        assertEquals(LyricsFormat.LRC, precFmt)
+        assertEquals(95_000L, precLines[0].timestampMs)
+        assertEquals(95_250L, precLines[1].timestampMs)
+        assertEquals(96_000L, precLines[2].timestampMs)
     }
 
     @Test

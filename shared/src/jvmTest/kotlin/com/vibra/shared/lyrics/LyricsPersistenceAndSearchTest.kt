@@ -46,7 +46,10 @@ class LyricsPersistenceAndSearchTest {
             normalizedTitle = title.lowercase(),
             normalizedArtist = "test artist",
             normalizedAlbum = "test album",
-            metadataQuality = 1.0
+            metadataQuality = 1.0,
+            albumArtist = null,
+            discNumber = null,
+            composer = null
         )
     }
 

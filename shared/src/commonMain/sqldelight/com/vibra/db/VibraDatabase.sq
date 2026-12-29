@@ -41,7 +41,10 @@ CREATE TABLE Song (
     normalizedTitle TEXT,
     normalizedArtist TEXT,
     normalizedAlbum TEXT,
-    metadataQuality REAL NOT NULL DEFAULT 0.0
+    metadataQuality REAL NOT NULL DEFAULT 0.0,
+    albumArtist TEXT,
+    discNumber INTEGER,
+    composer TEXT
 );
 
 CREATE INDEX idx_song_normalized_path ON Song(normalizedPath);
@@ -413,8 +416,27 @@ INSERT OR REPLACE INTO Song(
     dateAdded, playCount, lastPlayedAt,
     trackNumber, fileSizeBytes, bitrateKbps, audioFormat, fileFingerprint,
     lastModifiedMs, isAvailable, normalizedTitle, normalizedArtist, normalizedAlbum,
-    metadataQuality
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+    metadataQuality, albumArtist, discNumber, composer
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateSongMetadata:
+UPDATE Song SET
+    title = ?,
+    artistId = ?,
+    artistName = ?,
+    albumId = ?,
+    albumTitle = ?,
+    albumArtist = ?,
+    genre = ?,
+    year = ?,
+    trackNumber = ?,
+    discNumber = ?,
+    composer = ?,
+    artworkUri = ?,
+    normalizedTitle = ?,
+    normalizedArtist = ?,
+    normalizedAlbum = ?
+WHERE id = ?;
 
 updateSongMetadataAnalysis:
 UPDATE Song SET
